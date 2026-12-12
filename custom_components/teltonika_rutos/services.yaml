@@ -1,0 +1,117 @@
+send_sms:
+  name: Send SMS
+  description: Send an SMS message via a RutOS router cellular modem.
+  fields:
+    device_id:
+      name: Router Device
+      description: Target RutOS router device (optional if only one router is configured).
+      selector:
+        device:
+          integration: teltonika_rutos
+    phone_number:
+      name: Phone Number
+      required: true
+      example: "+15551234567"
+      selector:
+        text:
+    message:
+      name: Message
+      required: true
+      example: "Test message from Home Assistant"
+      selector:
+        text:
+          multiline: true
+    modem_id:
+      name: Modem ID
+      description: Optional modem ID override (e.g. 1-1, 2-1). Defaults to the selected SMS Outgoing Modem.
+      selector:
+        text:
+    host:
+      name: Host IP or Domain
+      description: Optional router IP or domain (alternative to selecting Router Device).
+      selector:
+        text:
+
+delete_sms:
+  name: Delete SMS
+  description: Delete one or more stored SMS messages (or clear the entire inbox) on a RutOS router.
+  fields:
+    device_id:
+      name: Router Device
+      description: Target RutOS router device (optional if only one cellular router is configured).
+      selector:
+        device:
+          integration: teltonika_rutos
+    sms_id:
+      name: SMS ID(s)
+      description: Single message ID or comma-separated IDs (see SMS Latest Message attributes). Ignored when Delete All is enabled.
+      example: "1,2"
+      selector:
+        text:
+    delete_all:
+      name: Delete All Messages
+      description: Delete every SMS currently stored on the router modem.
+      default: false
+      selector:
+        boolean:
+    modem_id:
+      name: Modem ID
+      description: Optional modem ID override (e.g. 1-1, 3-1). Defaults to the router's cellular modem.
+      selector:
+        text:
+    host:
+      name: Host IP or Domain
+      description: Optional router IP or domain (alternative to selecting Router Device).
+      selector:
+        text:
+
+wifi_connect:
+  name: Connect to Wi-Fi Network
+  description: Connect a RutOS router in Wi-Fi client (STA) mode on all detected bands without storing the password in Home Assistant state history.
+  fields:
+    device_id:
+      name: Router Device
+      description: Target RutOS router device (optional if only one router is configured).
+      selector:
+        device:
+          integration: teltonika_rutos
+    ssid:
+      name: Network Name (SSID)
+      description: Optional SSID to connect to. Defaults to the network currently selected in Wi-Fi Available Networks.
+      example: "Campground_WiFi"
+      selector:
+        text:
+    password:
+      name: Wi-Fi Password
+      description: Optional Wi-Fi password (leave empty for open networks, or omit to use the RAM-held password from Wi-Fi Network Password).
+      selector:
+        text:
+          type: password
+    host:
+      name: Host IP or Domain
+      description: Optional router IP or domain (alternative to selecting Router Device).
+      selector:
+        text:
+
+set_failover_order:
+  name: Set Failover Priority Order
+  description: Reorder Multi-WAN Failover interface priorities (first interface gets priority 1).
+  fields:
+    device_id:
+      name: Router Device
+      description: Target RutOS router device.
+      selector:
+        device:
+          integration: teltonika_rutos
+    interfaces:
+      name: Interface Priority Order
+      description: Comma-separated interface IDs or names in priority order (e.g. "wan, wan2, mob1s3a1e1, mob1s1a1").
+      required: true
+      example: "wan, wan2, mob1s3a1e1, mob1s1a1"
+      selector:
+        text:
+    host:
+      name: Host IP or Domain
+      description: Optional router IP or domain (alternative to selecting Router Device).
+      selector:
+        text:

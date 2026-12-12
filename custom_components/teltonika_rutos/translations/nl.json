@@ -1,0 +1,180 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Teltonika-router verbinden",
+        "description": "Gebruik een RutOS-gebruiker met API-toegang. Een aparte gebruiker met minimale rechten wordt aanbevolen.",
+        "data": {
+          "host": "Host",
+          "username": "Gebruikersnaam",
+          "password": "Wachtwoord",
+          "verify_ssl": "SSL-certificaat verifiëren"
+        },
+        "data_description": {
+          "host": "IP-adres of hostnaam van de router, bijvoorbeeld 192.168.1.1. Zet http:// ervoor voor onversleuteld HTTP.",
+          "verify_ssl": "Laat uitgeschakeld als de router zijn zelfondertekende certificaat gebruikt."
+        }
+      },
+      "reconfigure": {
+        "title": "Teltonika-router opnieuw configureren",
+        "description": "Werk host, inloggegevens of SSL-verificatie bij zonder bestaande entiteiten of geschiedenis te verliezen.",
+        "data": {
+          "host": "Host",
+          "username": "Gebruikersnaam",
+          "password": "Wachtwoord",
+          "verify_ssl": "SSL-certificaat verifiëren"
+        },
+        "data_description": {
+          "host": "IP-adres of hostnaam van de router. Zet http:// ervoor voor onversleuteld HTTP.",
+          "password": "Laat leeg om het huidige wachtwoord te behouden.",
+          "verify_ssl": "Laat uitgeschakeld als de router zijn zelfondertekende certificaat gebruikt."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Teltonika-router opnieuw authenticeren",
+        "description": "Inloggegevens voor {host} zijn geweigerd. Voer de bijgewerkte RutOS API-gebruikersnaam en het wachtwoord in.",
+        "data": {
+          "username": "Gebruikersnaam",
+          "password": "Wachtwoord"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Verbinding met de RutOS REST API is mislukt.",
+      "invalid_auth": "Ongeldige gebruikersnaam of ongeldig wachtwoord.",
+      "unknown": "Er is een onverwachte fout opgetreden."
+    },
+    "abort": {
+      "already_configured": "Deze router is al geconfigureerd.",
+      "reconfigure_successful": "Routerverbinding bijgewerkt.",
+      "reauth_successful": "Opnieuw authenticeren geslaagd."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Teltonika RutOS Manager-opties",
+        "description": "Pas polling-intervallen, GPS-thuisbasis, firmwarekanaal, SMS-meldingsontvangers en Wi-Fi-negeerlijst aan.",
+        "data": {
+          "fast_interval": "Snel polling-interval (seconden)",
+          "medium_interval": "Gemiddeld polling-interval (seconden)",
+          "slow_interval": "Langzaam polling-interval (seconden)",
+          "captive_check_url": "Captive-portal controle-URL",
+          "wifi_ignore_list": "Wi-Fi-scan negeerlijst",
+          "home_base_lat": "Breedtegraad thuisbasis",
+          "home_base_lon": "Lengtegraad thuisbasis",
+          "firmware_channel": "Firmware-updatekanaal",
+          "sms_recipients": "Ontvangers voor SMS-meldingen"
+        },
+        "data_description": {
+          "fast_interval": "WAN-status, Failover, CPU, GPS en Wi-Fi-clientstatus (5 tot 300 seconden).",
+          "medium_interval": "Modem, SIM-datalimieten/-verbruik, AP's, WireGuard, firewall en LAN-clients (10 tot 600 seconden).",
+          "slow_interval": "SMS-inbox en FOTA-firmware-updates (30 tot 3600 seconden).",
+          "captive_check_url": "URL die online HTTP 204 teruggeeft (gebruikt om hotspot-inlogpagina's te detecteren).",
+          "wifi_ignore_list": "Scheid SSID's met een komma of puntkomma (bijv. MijnWiFi, CamperAP, iPhone).",
+          "home_base_lat": "Vaste breedtegraad voor GPS-afstand tot thuisbasis (leeg laten voor HA Thuiszone). Decimale graden of DMS met +/- of N/S (bijv. 48.8566, -33.8688, 48.8566° N of 48°51'24\"N).",
+          "home_base_lon": "Vaste lengtegraad voor GPS-afstand tot thuisbasis (leeg laten voor HA Thuiszone). Decimale graden of DMS met +/- of E/W (bijv. 2.3522, -122.4194, 2.3522° E of 2°21'08\"E).",
+          "firmware_channel": "'stable' voor alleen officiële RutOS-releases, of 'latest' inclusief nieuwste/bètaversies.",
+          "sms_recipients": "Maakt standaard notify.*-entiteiten per ontvanger, gescheiden door komma of puntkomma (bijv. Alice: +15551234567, Bob: +15559876543)."
+        }
+      }
+    },
+    "error": {
+      "invalid_coordinates": "Voer zowel een geldige breedtegraad (-90 tot 90) als lengtegraad (-180 tot 180) in, of laat beide velden leeg."
+    }
+  },
+  "services": {
+    "send_sms": {
+      "name": "SMS versturen",
+      "description": "Verstuurt een SMS-bericht via het mobiele modem van een RutOS-router.",
+      "fields": {
+        "device_id": {
+          "name": "Router",
+          "description": "Doel-RutOS-router."
+        },
+        "phone_number": {
+          "name": "Telefoonnummer",
+          "description": "Telefoonnummer van ontvanger met landcode."
+        },
+        "message": {
+          "name": "Bericht",
+          "description": "Inhoud van het SMS-bericht."
+        },
+        "modem_id": {
+          "name": "Modem-ID",
+          "description": "Optionele modem-ID (bijv. 1-1, 2-1)."
+        },
+        "host": {
+          "name": "Host",
+          "description": "Optioneel IP-adres of domein van de router."
+        }
+      }
+    },
+    "delete_sms": {
+      "name": "SMS verwijderen",
+      "description": "Verwijdert een of meer opgeslagen SMS-berichten (of leegt de hele inbox) op een RutOS-router.",
+      "fields": {
+        "device_id": {
+          "name": "Router",
+          "description": "Doel-RutOS-router."
+        },
+        "sms_id": {
+          "name": "SMS-ID('s)",
+          "description": "Enkele bericht-ID of kommagescheiden ID's (zie attributen van SMS Latest Message)."
+        },
+        "delete_all": {
+          "name": "Alle berichten verwijderen",
+          "description": "Verwijdert elke SMS op het routermodem."
+        },
+        "modem_id": {
+          "name": "Modem-ID",
+          "description": "Optionele modem-ID (bijv. 1-1, 3-1)."
+        },
+        "host": {
+          "name": "Host",
+          "description": "Optioneel IP-adres of domein van de router."
+        }
+      }
+    },
+    "wifi_connect": {
+      "name": "Verbinden met Wi-Fi-netwerk",
+      "description": "Verbindt een RutOS-router in Wi-Fi-clientmodus (STA) op alle gedetecteerde banden zonder het wachtwoord in de geschiedenis op te slaan.",
+      "fields": {
+        "device_id": {
+          "name": "Router",
+          "description": "Doel-RutOS-router."
+        },
+        "ssid": {
+          "name": "Netwerknaam (SSID)",
+          "description": "Optionele SSID. Gebruikt standaard het geselecteerde netwerk."
+        },
+        "password": {
+          "name": "Wi-Fi-wachtwoord",
+          "description": "Optioneel Wi-Fi-wachtwoord (laat leeg voor open netwerken)."
+        },
+        "host": {
+          "name": "Host",
+          "description": "Optioneel IP-adres of domein van de router."
+        }
+      }
+    },
+    "set_failover_order": {
+      "name": "Failover-prioriteit instellen",
+      "description": "Wijzigt de prioriteitsvolgorde van Multi-WAN Failover-interfaces (eerste interface krijgt prioriteit 1).",
+      "fields": {
+        "device_id": {
+          "name": "Router",
+          "description": "Doel-RutOS-router."
+        },
+        "interfaces": {
+          "name": "Prioriteitsvolgorde",
+          "description": "Kommagescheiden interface-ID's of -namen in volgorde van prioriteit."
+        },
+        "host": {
+          "name": "Host",
+          "description": "Optioneel IP-adres of domein van de router."
+        }
+      }
+    }
+  }
+}

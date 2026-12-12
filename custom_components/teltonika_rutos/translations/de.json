@@ -1,0 +1,180 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Teltonika-Router verbinden",
+        "description": "Verwenden Sie einen RutOS-Benutzer mit API-Zugriff. Ein eigener Benutzer mit minimalen Rechten wird empfohlen.",
+        "data": {
+          "host": "Host",
+          "username": "Benutzername",
+          "password": "Passwort",
+          "verify_ssl": "SSL-Zertifikat überprüfen"
+        },
+        "data_description": {
+          "host": "IP-Adresse oder Hostname des Routers, z. B. 192.168.1.1. Stellen Sie http:// voran, um unverschlüsseltes HTTP zu verwenden.",
+          "verify_ssl": "Deaktiviert lassen, wenn der Router sein selbstsigniertes Zertifikat verwendet."
+        }
+      },
+      "reconfigure": {
+        "title": "Teltonika-Router neu konfigurieren",
+        "description": "Aktualisieren Sie Host, Zugangsdaten oder SSL-Prüfung, ohne vorhandene Entitäten oder Verlaufsdaten zu verlieren.",
+        "data": {
+          "host": "Host",
+          "username": "Benutzername",
+          "password": "Passwort",
+          "verify_ssl": "SSL-Zertifikat überprüfen"
+        },
+        "data_description": {
+          "host": "IP-Adresse oder Hostname des Routers. Stellen Sie http:// für unverschlüsseltes HTTP voran.",
+          "password": "Leer lassen, um das aktuelle Passwort beizubehalten.",
+          "verify_ssl": "Deaktiviert lassen, wenn der Router sein selbstsigniertes Zertifikat verwendet."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Teltonika-Router erneut authentifizieren",
+        "description": "Die Zugangsdaten für {host} wurden abgelehnt. Geben Sie den aktualisierten RutOS-API-Benutzernamen und das Passwort ein.",
+        "data": {
+          "username": "Benutzername",
+          "password": "Passwort"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Verbindung zur RutOS-REST-API fehlgeschlagen.",
+      "invalid_auth": "Ungültiger Benutzername oder ungültiges Passwort.",
+      "unknown": "Ein unerwarteter Fehler ist aufgetreten."
+    },
+    "abort": {
+      "already_configured": "Dieser Router ist bereits konfiguriert.",
+      "reconfigure_successful": "Router-Verbindung aktualisiert.",
+      "reauth_successful": "Erneute Authentifizierung erfolgreich."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Teltonika RutOS Manager – Optionen",
+        "description": "Abfrageintervalle, GPS-Heimatbasis, Firmware-Kanal, SMS-Benachrichtigungsempfänger und WLAN-Ignorierliste anpassen.",
+        "data": {
+          "fast_interval": "Schnelles Abfrageintervall (Sekunden)",
+          "medium_interval": "Mittleres Abfrageintervall (Sekunden)",
+          "slow_interval": "Langsames Abfrageintervall (Sekunden)",
+          "captive_check_url": "Captive-Portal-Prüf-URL",
+          "wifi_ignore_list": "WLAN-Scan-Ignorierliste",
+          "home_base_lat": "Breitengrad der Heimatbasis",
+          "home_base_lon": "Längengrad der Heimatbasis",
+          "firmware_channel": "Firmware-Update-Kanal",
+          "sms_recipients": "SMS-Benachrichtigungsempfänger"
+        },
+        "data_description": {
+          "fast_interval": "WAN-Status, Failover, CPU, GPS und WLAN-Client-Status (5 bis 300 Sekunden).",
+          "medium_interval": "Modem, SIM-Datenlimits/-verbrauch, APs, WireGuard, Firewall und LAN-Clients (10 bis 600 Sekunden).",
+          "slow_interval": "SMS-Posteingang und FOTA-Firmware-Updates (30 bis 3600 Sekunden).",
+          "captive_check_url": "URL, die online HTTP 204 zurückgibt (zur Erkennung von Hotspot-Anmeldeseiten).",
+          "wifi_ignore_list": "SSIDs durch Komma oder Semikolon trennen (z. B. MeinWLAN, CamperAP, iPhone).",
+          "home_base_lat": "Fester Breitengrad für GPS-Entfernung zur Heimatbasis (leer lassen für Home-Assistant-Home-Zone). Dezimalgrad oder DMS mit +/- oder N/S (z. B. 48.8566, -33.8688, 48.8566° N oder 48°51'24\"N).",
+          "home_base_lon": "Fester Längengrad für GPS-Entfernung zur Heimatbasis (leer lassen für Home-Assistant-Home-Zone). Dezimalgrad oder DMS mit +/- oder E/W (z. B. 2.3522, -122.4194, 2.3522° E oder 2°21'08\"E).",
+          "firmware_channel": "'stable' für offizielle RutOS-Releases oder 'latest', um auch neueste/Beta-Builds einzuschließen.",
+          "sms_recipients": "Erstellt Standard-notify.*-Entitäten pro Empfänger, getrennt durch Komma oder Semikolon (z. B. Alice: +15551234567, Bob: +15559876543)."
+        }
+      }
+    },
+    "error": {
+      "invalid_coordinates": "Geben Sie sowohl einen gültigen Breitengrad (-90 bis 90) als auch Längengrad (-180 bis 180) ein, oder lassen Sie beide leer."
+    }
+  },
+  "services": {
+    "send_sms": {
+      "name": "SMS senden",
+      "description": "Sendet eine SMS über das Mobilfunkmodem eines RutOS-Routers.",
+      "fields": {
+        "device_id": {
+          "name": "Router-Gerät",
+          "description": "Ziel-RutOS-Router."
+        },
+        "phone_number": {
+          "name": "Telefonnummer",
+          "description": "Telefonnummer des Empfängers mit Landesvorwahl."
+        },
+        "message": {
+          "name": "Nachricht",
+          "description": "Inhalt der SMS-Nachricht."
+        },
+        "modem_id": {
+          "name": "Modem-ID",
+          "description": "Optionale Modem-ID (z. B. 1-1, 2-1)."
+        },
+        "host": {
+          "name": "Host",
+          "description": "Optionale Router-IP oder Domain."
+        }
+      }
+    },
+    "delete_sms": {
+      "name": "SMS löschen",
+      "description": "Löscht eine oder mehrere gespeicherte SMS (oder den gesamten Posteingang) auf einem RutOS-Router.",
+      "fields": {
+        "device_id": {
+          "name": "Router-Gerät",
+          "description": "Ziel-RutOS-Router."
+        },
+        "sms_id": {
+          "name": "SMS-ID(s)",
+          "description": "Einzelne Nachrichten-ID oder kommagetrennte IDs (siehe Attribute von SMS Latest Message)."
+        },
+        "delete_all": {
+          "name": "Alle Nachrichten löschen",
+          "description": "Löscht alle auf dem Router-Modem gespeicherten SMS."
+        },
+        "modem_id": {
+          "name": "Modem-ID",
+          "description": "Optionale Modem-ID (z. B. 1-1, 3-1)."
+        },
+        "host": {
+          "name": "Host",
+          "description": "Optionale Router-IP oder Domain."
+        }
+      }
+    },
+    "wifi_connect": {
+      "name": "Mit WLAN verbinden",
+      "description": "Verbindet einen RutOS-Router im WLAN-Client-Modus (STA) auf allen erkannten Bändern, ohne das Passwort im Verlauf zu speichern.",
+      "fields": {
+        "device_id": {
+          "name": "Router-Gerät",
+          "description": "Ziel-RutOS-Router."
+        },
+        "ssid": {
+          "name": "Netzwerkname (SSID)",
+          "description": "Optionale SSID. Standardmäßig wird das ausgewählte Netzwerk verwendet."
+        },
+        "password": {
+          "name": "WLAN-Passwort",
+          "description": "Optionales WLAN-Passwort (für offene Netzwerke leer lassen)."
+        },
+        "host": {
+          "name": "Host",
+          "description": "Optionale Router-IP oder Domain."
+        }
+      }
+    },
+    "set_failover_order": {
+      "name": "Failover-Priorität festlegen",
+      "description": "Sortiert die Prioritäten der Multi-WAN-Failover-Schnittstellen neu (erste Schnittstelle erhält Priorität 1).",
+      "fields": {
+        "device_id": {
+          "name": "Router-Gerät",
+          "description": "Ziel-RutOS-Router."
+        },
+        "interfaces": {
+          "name": "Prioritätsreihenfolge",
+          "description": "Kommagetrennte Schnittstellen-IDs oder -Namen in Prioritätsreihenfolge."
+        },
+        "host": {
+          "name": "Host",
+          "description": "Optionale Router-IP oder Domain."
+        }
+      }
+    }
+  }
+}

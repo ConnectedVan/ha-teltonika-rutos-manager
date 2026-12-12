@@ -1,0 +1,180 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Připojit router Teltonika",
+        "description": "Použijte uživatele RutOS s přístupem k API. Doporučujeme vyhrazený účet s minimálními oprávněními.",
+        "data": {
+          "host": "Hostitel",
+          "username": "Uživatelské jméno",
+          "password": "Heslo",
+          "verify_ssl": "Ověřit SSL certifikát"
+        },
+        "data_description": {
+          "host": "IP adresa nebo doménové jméno routeru, například 192.168.1.1. Pro nešifrované HTTP přidejte před adresu http://.",
+          "verify_ssl": "Nechte vypnuté, pokud router používá vlastní (self-signed) certifikát."
+        }
+      },
+      "reconfigure": {
+        "title": "Přenastavit router Teltonika",
+        "description": "Aktualizujte adresu routeru, přihlašovací údaje nebo ověření SSL bez ztráty stávajících entit a historie.",
+        "data": {
+          "host": "Hostitel",
+          "username": "Uživatelské jméno",
+          "password": "Heslo",
+          "verify_ssl": "Ověřit SSL certifikát"
+        },
+        "data_description": {
+          "host": "IP adresa nebo doménové jméno routeru. Pro nešifrované HTTP přidejte http://.",
+          "password": "Nechte prázdné pro zachování aktuálního hesla.",
+          "verify_ssl": "Nechte vypnuté, pokud router používá vlastní (self-signed) certifikát."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Znovu ověřit router Teltonika",
+        "description": "Přihlašovací údaje pro {host} byly odmítnuty. Zadejte aktuální uživatelské jméno a heslo pro RutOS API.",
+        "data": {
+          "username": "Uživatelské jméno",
+          "password": "Heslo"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Nepodařilo se připojit k RutOS REST API.",
+      "invalid_auth": "Neplatné uživatelské jméno nebo heslo.",
+      "unknown": "Došlo k neočekávané chybě."
+    },
+    "abort": {
+      "already_configured": "Tento router je již nakonfigurován.",
+      "reconfigure_successful": "Připojení k routeru bylo aktualizováno.",
+      "reauth_successful": "Opětovné ověření bylo úspěšné."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Možnosti Teltonika RutOS Manager",
+        "description": "Nastavení intervalů dotazování, domovské GPS základny, kanálu firmwaru, příjemců SMS notifikací a ignorovaných Wi-Fi sítí.",
+        "data": {
+          "fast_interval": "Rychlý interval dotazování (sekundy)",
+          "medium_interval": "Střední interval dotazování (sekundy)",
+          "slow_interval": "Pomalý interval dotazování (sekundy)",
+          "captive_check_url": "URL pro detekci captive portálu",
+          "wifi_ignore_list": "Seznam ignorovaných Wi-Fi sítí",
+          "home_base_lat": "Zeměpisná šířka domovské základny",
+          "home_base_lon": "Zeměpisná délka domovské základny",
+          "firmware_channel": "Kanál aktualizací firmwaru",
+          "sms_recipients": "Příjemci SMS notifikací"
+        },
+        "data_description": {
+          "fast_interval": "Stav WAN, Failover, CPU, GPS a stav Wi-Fi klienta (5 až 300 sekund).",
+          "medium_interval": "Modem, datové limity/spotřeba SIM, AP, WireGuard, firewall a LAN klienti (10 až 600 sekund).",
+          "slow_interval": "Přijaté SMS a kontrola FOTA aktualizací firmwaru (30 až 3600 sekund).",
+          "captive_check_url": "URL, která při připojení vrací HTTP 204 (slouží k detekci přihlašovacích stránek hotspotů).",
+          "wifi_ignore_list": "Oddělte SSID čárkou nebo středníkem (např. MojeWiFi, CamperAP, iPhone).",
+          "home_base_lat": "Pevná zeměpisná šířka pro senzor vzdálenosti od základny (prázdné = Home zóna v HA). Podporuje desetinné stupně i DMS s +/- nebo N/S (např. 48.8566, -33.8688, 48.8566° N nebo 48°51'24\"N).",
+          "home_base_lon": "Pevná zeměpisná délka pro senzor vzdálenosti od základny (prázdné = Home zóna v HA). Podporuje desetinné stupně i DMS s +/- nebo E/W (např. 2.3522, -122.4194, 2.3522° E nebo 2°21'08\"E).",
+          "firmware_channel": "'stable' pouze pro oficiální stabilní verze RutOS, nebo 'latest' včetně nejnovějších/beta verzí.",
+          "sms_recipients": "Vytvoří standardní entity notify.* pro každého příjemce, oddělené čárkou nebo středníkem (např. Alice: +15551234567, Bob: +15559876543)."
+        }
+      }
+    },
+    "error": {
+      "invalid_coordinates": "Zadejte platnou zeměpisnou šířku (-90 až 90) i délku (-180 až 180), nebo nechte obě pole prázdná."
+    }
+  },
+  "services": {
+    "send_sms": {
+      "name": "Odeslat SMS",
+      "description": "Odešle SMS zprávu přes mobilní modem routeru RutOS.",
+      "fields": {
+        "device_id": {
+          "name": "Router",
+          "description": "Cílový router RutOS."
+        },
+        "phone_number": {
+          "name": "Telefonní číslo",
+          "description": "Telefonní číslo příjemce včetně předvolby státu."
+        },
+        "message": {
+          "name": "Zpráva",
+          "description": "Text SMS zprávy."
+        },
+        "modem_id": {
+          "name": "ID modemu",
+          "description": "Volitelné ID modemu (např. 1-1, 2-1)."
+        },
+        "host": {
+          "name": "Hostitel",
+          "description": "Volitelná IP adresa nebo doména routeru."
+        }
+      }
+    },
+    "delete_sms": {
+      "name": "Smazat SMS",
+      "description": "Smaže jednu nebo více uložených SMS zpráv (případně celou schránku) v routeru RutOS.",
+      "fields": {
+        "device_id": {
+          "name": "Router",
+          "description": "Cílový router RutOS."
+        },
+        "sms_id": {
+          "name": "ID SMS",
+          "description": "Jedno ID zprávy nebo více ID oddělených čárkou (viz atributy SMS Latest Message)."
+        },
+        "delete_all": {
+          "name": "Smazat všechny zprávy",
+          "description": "Smaže všechny SMS uložené v modemu routeru."
+        },
+        "modem_id": {
+          "name": "ID modemu",
+          "description": "Volitelné ID modemu (např. 1-1, 3-1)."
+        },
+        "host": {
+          "name": "Hostitel",
+          "description": "Volitelná IP adresa nebo doména routeru."
+        }
+      }
+    },
+    "wifi_connect": {
+      "name": "Připojit k Wi-Fi síti",
+      "description": "Připojí router RutOS v klientském režimu Wi-Fi (STA) na všech nalezených pásmech bez ukládání hesla do historie.",
+      "fields": {
+        "device_id": {
+          "name": "Router",
+          "description": "Cílový router RutOS."
+        },
+        "ssid": {
+          "name": "Název sítě (SSID)",
+          "description": "Volitelné SSID. Výchozí je aktuálně vybraná síť."
+        },
+        "password": {
+          "name": "Heslo k Wi-Fi",
+          "description": "Volitelné heslo k Wi-Fi (pro otevřené sítě nechte prázdné)."
+        },
+        "host": {
+          "name": "Hostitel",
+          "description": "Volitelná IP adresa nebo doména routeru."
+        }
+      }
+    },
+    "set_failover_order": {
+      "name": "Nastavit pořadí Failoveru",
+      "description": "Změní pořadí priorit rozhraní Multi-WAN Failover (první rozhraní získá prioritu 1).",
+      "fields": {
+        "device_id": {
+          "name": "Router",
+          "description": "Cílový router RutOS."
+        },
+        "interfaces": {
+          "name": "Pořadí priorit rozhraní",
+          "description": "ID nebo názvy rozhraní oddělené čárkou v pořadí priorit."
+        },
+        "host": {
+          "name": "Hostitel",
+          "description": "Volitelná IP adresa nebo doména routeru."
+        }
+      }
+    }
+  }
+}
