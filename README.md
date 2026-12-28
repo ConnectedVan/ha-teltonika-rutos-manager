@@ -9,6 +9,18 @@ Designed with both fixed installations and **mobile setups (campervans, RVs, boa
 
 > **Full Documentation:** Browse the complete guide, entity tables, and campervan automation examples at [connected-van.com/docs/home-assistant-integrations/teltonika-rutos-manager](https://connected-van.com/docs/home-assistant-integrations/teltonika-rutos-manager) (part of the [ConnectedVan](https://github.com/ConnectedVan) ecosystem).
 
+<p align="center">
+  <a href="https://connected-van.com/docs/home-assistant-integrations/teltonika-rutos-manager/dashboard-cards">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="images/dashboard-dark.png">
+      <source media="(prefers-color-scheme: light)" srcset="images/dashboard-light.png">
+      <img alt="Teltonika RutOS Manager: 10 Bundled Lovelace Custom Cards" src="images/dashboard-light.png" width="100%">
+    </picture>
+  </a>
+  <br />
+  <em>All 10 bundled Lovelace custom cards (auto-adapts to Light/Dark theme) · <a href="https://connected-van.com/docs/home-assistant-integrations/teltonika-rutos-manager/dashboard-cards">Try the live interactive demo →</a></em>
+</p>
+
 ---
 
 ## Features at a Glance
