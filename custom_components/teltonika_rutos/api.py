@@ -579,6 +579,18 @@ class RutOSApiClient:
             timeout=30.0,
         )
 
+    async def set_wireless_captive_redirect(
+        self, wifi_id: str, enabled: bool = True
+    ) -> None:
+        """Enable or disable RutOS 'Redirect captive portal' (trm_enabled) on a Wi-Fi client SSID."""
+        await self.request(
+            "PUT",
+            f"/wireless/interfaces/config/{quote(wifi_id, safe='')}",
+            json_data={"data": {"trm_enabled": "1" if enabled else "0"}},
+            timeout=25.0,
+            optional=True,
+        )
+
     async def scan_wifi(self, devices: list[str] | None = None) -> list[dict[str, Any]]:
         radios = devices or ["radio0", "radio1"]
         results: list[dict[str, Any]] = []
@@ -895,7 +907,37 @@ class RutOSApiClient:
                 timeout=30.0,
             )
 
-    async def check_captive_portal(self, check_url: str) -> tuple[bool, str | None]:
+    @staticmethod
+    def _extract_portal_url_from_html(html: str, fallback_url: str) -> str:
+        """Extract actual captive portal URL from an HTTP 200 HTML/JS redirect body."""
+        # 1. <meta http-equiv="refresh" content="0;url=https://...">
+        m = re.search(
+            r"""<meta[^>]+http-equiv\s*=\s*["']?refresh["']?[^>]+content\s*=\s*["'][^"']*url\s*=\s*['"]?([^"'\s>]+)""",
+            html,
+            re.IGNORECASE,
+        )
+        if m and m.group(1):
+            return m.group(1).strip()
+        # 2. window.location / location.href / location.replace("https://...")
+        m = re.search(
+            r"""(?:window|top|document)?\.?location(?:\.href)?\s*(?:=|\.\s*(?:replace|assign)\s*\()\s*["'](https?://[^"']+)["']""",
+            html,
+            re.IGNORECASE,
+        )
+        if m and m.group(1):
+            return m.group(1).strip()
+        # 3. Direct portal/login anchor link
+        m = re.search(
+            r"""href\s*=\s*["'](https?://[^"']*(?:portal|login|captive|hotspot|splash|auth|guest)[^"']*)["']""",
+            html,
+            re.IGNORECASE,
+        )
+        if m and m.group(1):
+            return m.group(1).strip()
+        return fallback_url
+
+    async def check_captive_portal(self, check_url: str) -> tuple[bool, str | None, bool]:
+        """Probe check_url and return (captive_detected, portal_url, reachable)."""
         try:
             async with self._session.get(
                 check_url,
@@ -903,13 +945,16 @@ class RutOSApiClient:
                 timeout=aiohttp.ClientTimeout(total=4),
             ) as resp:
                 if resp.status == 204:
-                    return False, None
+                    return False, None, True
                 if resp.status in (301, 302, 303, 307, 308):
-                    return True, resp.headers.get("Location")
+                    return True, resp.headers.get("Location") or str(resp.url), True
                 if resp.status == 200:
                     text = await resp.text()
                     if len(text.strip()) > 0:
-                        return True, str(resp.url)
+                        portal_url = self._extract_portal_url_from_html(text, str(resp.url))
+                        return True, portal_url, True
+                    return False, None, True
         except Exception as err:
             _LOGGER.debug("Captive portal probe failed: %s", err)
-        return False, None
+            return False, None, False
+        return False, None, True

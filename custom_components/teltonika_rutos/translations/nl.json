@@ -1,5 +1,6 @@
 {
   "config": {
+    "flow_title": "{name}",
     "step": {
       "user": {
         "title": "Teltonika-router verbinden",
@@ -37,6 +38,20 @@
           "username": "Gebruikersnaam",
           "password": "Wachtwoord"
         }
+      },
+      "discovery_confirm": {
+        "title": "Ontdekte Teltonika-router instellen",
+        "description": "Teltonika RutOS-router {name} ontdekt op {host}. Voer een RutOS API-gebruikersaccount in om de installatie te voltooien.",
+        "data": {
+          "host": "Host",
+          "username": "Gebruikersnaam",
+          "password": "Wachtwoord",
+          "verify_ssl": "SSL-certificaat verifiëren"
+        },
+        "data_description": {
+          "host": "Vooraf ingevuld adres van de ontdekte router. Zet http:// ervoor voor onversleuteld HTTP.",
+          "verify_ssl": "Laat uitgeschakeld als de router zijn zelfondertekende certificaat gebruikt."
+        }
       }
     },
     "error": {
@@ -46,6 +61,7 @@
     },
     "abort": {
       "already_configured": "Deze router is al geconfigureerd.",
+      "not_rutos_device": "Het ontdekte apparaat biedt geen Teltonika RutOS 7.x REST API.",
       "reconfigure_successful": "Routerverbinding bijgewerkt.",
       "reauth_successful": "Opnieuw authenticeren geslaagd."
     }

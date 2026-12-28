@@ -20,6 +20,7 @@ from .sensor import (
     build_device_info,
     get_device_prefix,
     get_enabled_data_limits,
+    is_wifi_client_blocked_behind_portal,
 )
 
 
@@ -33,7 +34,7 @@ async def async_setup_entry(
     prefix = get_device_prefix(dev_info)
 
     entities: list[BinarySensorEntity] = [
-        RutOSCaptivePortalBinarySensor(runtime.medium, dev_info, prefix),
+        RutOSCaptivePortalBinarySensor(runtime, dev_info, prefix),
     ]
 
     if runtime.medium.data and runtime.medium.data.get("modems"):
@@ -143,21 +144,34 @@ class RutOSMobileDataConnectedBinarySensor(CoordinatorEntity, BinarySensorEntity
 
 
 class RutOSCaptivePortalBinarySensor(CoordinatorEntity, BinarySensorEntity):
-    """True when upstream Wi-Fi / WAN redirects HTTP traffic to a captive portal."""
+    """True when upstream Wi-Fi / WAN redirects HTTP traffic or blocks internet pings behind a portal."""
 
     _attr_has_entity_name = True
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
     _attr_icon = "mdi:web-check"
 
-    def __init__(self, coordinator, dev_info: DeviceInfo, prefix: str) -> None:
-        super().__init__(coordinator)
+    def __init__(self, runtime: RutOSRuntimeData, dev_info: DeviceInfo, prefix: str) -> None:
+        super().__init__(runtime.medium)
+        self._runtime = runtime
         self._attr_device_info = dev_info
         self._attr_name = "Wi-Fi Client Captive Portal Detected"
         self._attr_unique_id = f"{prefix}_binary_sensor_wifi_client_captive_portal_detected"
 
     @property
     def is_on(self) -> bool:
-        return bool(self.coordinator.data.get("captive_detected", False))
+        probe_detected = bool((self.coordinator.data or {}).get("captive_detected", False))
+        if probe_detected:
+            return True
+        return is_wifi_client_blocked_behind_portal(self._runtime)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        med = self.coordinator.data or {}
+        return {
+            "probe_detected": bool(med.get("captive_detected", False)),
+            "probe_reachable": bool(med.get("captive_reachable", True)),
+            "wifi_wan_blocked": is_wifi_client_blocked_behind_portal(self._runtime),
+        }
 
 
 class RutOSDataLimitReachedBinarySensor(CoordinatorEntity, BinarySensorEntity):

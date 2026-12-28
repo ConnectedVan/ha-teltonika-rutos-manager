@@ -451,12 +451,15 @@ class RutOSMediumCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 else prev.get("gps_config", {})
             )
             if _needs(enabled, "_captive_portal_"):
-                captive_detected, captive_portal_url = await self.client.check_captive_portal(
-                    self.captive_url
-                )
+                (
+                    captive_detected,
+                    captive_portal_url,
+                    captive_reachable,
+                ) = await self.client.check_captive_portal(self.captive_url)
             else:
                 captive_detected = prev.get("captive_detected", False)
                 captive_portal_url = prev.get("captive_url")
+                captive_reachable = prev.get("captive_reachable", True)
 
             med_skipped = [
                 name
@@ -542,6 +545,7 @@ class RutOSMediumCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 ),
                 "captive_detected": captive_detected,
                 "captive_url": captive_portal_url,
+                "captive_reachable": captive_reachable,
             }
         except RutOSAuthError as err:
             raise ConfigEntryAuthFailed(f"Authentication failed on {self.client.host}: {err}") from err
@@ -587,7 +591,7 @@ class RutOSSlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if need_dev
                 else prev.get("device_status", {})
             )
-            need_sms = _needs(enabled, "_sms_latest", "_sms_count")
+            need_sms = _needs(enabled, "_sms_count")
             if need_sms:
                 messages = await self.client.get_messages()
                 self._process_new_sms(messages)

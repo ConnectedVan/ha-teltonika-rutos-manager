@@ -8,9 +8,53 @@
     "@ConnectedVan"
   ],
   "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "http"
+  ],
+  "dhcp": [
+    {
+      "macaddress": "001E42*"
+    },
+    {
+      "macaddress": "209727*"
+    },
+    {
+      "hostname": "rut*"
+    },
+    {
+      "hostname": "trb*"
+    }
+  ],
   "documentation": "https://connected-van.com/docs/home-assistant-integrations/teltonika-rutos-manager",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/ConnectedVan/ha-teltonika-rutos-manager/issues",
   "requirements": [],
-  "version": "1.0.0"
+  "ssdp": [
+    {
+      "manufacturer": "Teltonika"
+    },
+    {
+      "manufacturer": "Teltonika Networks"
+    }
+  ],
+  "version": "1.1.0",
+  "zeroconf": [
+    {
+      "type": "_http._tcp.local.",
+      "name": "rut*"
+    },
+    {
+      "type": "_https._tcp.local.",
+      "name": "rut*"
+    },
+    {
+      "type": "_http._tcp.local.",
+      "name": "trb*"
+    },
+    {
+      "type": "_https._tcp.local.",
+      "name": "trb*"
+    }
+  ]
 }

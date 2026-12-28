@@ -19,8 +19,9 @@ Designed with both fixed installations and **mobile setups (campervans, RVs, boa
 - **Cellular, Multi-SIM, eSIM & Data Limits** — Switch **Active SIM** (without changing boot Primary SIM), choose **Primary SIM** and **eSIM Profile**, toggle **Deny Roaming** per SIM, monitor live signal/CA metrics & download/upload speed, track Today / Yesterday / Month / Last Month usage, and manage per-SIM Data Limits (quota, used, %, renewal timestamp, reached alert, and one-click counter reset).
 - **GPS Tracking & Mobile Home Zone** — Map `device_tracker`, **GPS Enabled** (GNSS service) switch, fast lost-signal detection (3 identical fix-time polls or 30 s timeout), **GPS Auto-Update Home Zone** switch (updates Home Assistant's latitude, longitude, and elevation as you travel), and **GPS Distance from Home Base** sensor.
 - **One-Click Firmware Updates (Native HA Updates UI)** — Checks official RutOS FOTA releases (`stable` by default, or `latest` in Options) and performs the complete **Download → Verify → Upgrade (keep settings)** flow with live progress directly from Home Assistant's **Settings → System → Updates** screen or the Device page.
-- **SMS Inbox, Actions & `notify.*` Entities** — Latest SMS sensor, inbox count, `teltonika_rutos_sms_received` event, Delete All button, `send_sms` & `delete_sms` actions, and named `SMS Notify <Name>` entities for standard Home Assistant notifications.
+- **SMS Inbox, Actions & `notify.*` Entities** — Privacy-safe `SMS Count` sensor (with message IDs and latest timestamp), `teltonika_rutos_sms_received` event, Delete All button, admin-only `get_sms_messages`, `send_sms` & `delete_sms` actions, and named `SMS Notify <Name>` entities for standard Home Assistant notifications.
 - **Multi-Protocol VPN & Firewall** — Auto-discovers and controls **WireGuard**, **OpenVPN**, **Tailscale**, **IPsec**, **SSTP**, and **ZeroTier** tunnels (switch, live status sensor, and reconnect button — only created when configured), plus switches for Firewall Port Forwards and Traffic Rules.
+- **10 Bundled Lovelace Custom Cards (Zero Manual Setup)** — Automatically registers a matching native-HA custom card suite in `+ Add Card` with Visual Card Editors: **Network Summary** (with per-tile deep-link auto-scroll), **Wi-Fi Catcher**, **Multi-WAN & Failover**, **Cellular, SIMs & Data Limits**, **Wi-Fi & Clients**, **VPN Tunnels**, **Firewall**, **SMS Inbox**, **GPS Telemetry** (Google Maps / Mapy.com / Apple Maps / OSM / Waze), and **System Health**.
 - **Router-Friendly & Recorder-Safe** — Strictly sequential API requests (prevents RutOS web server lockups), automatic endpoint skipping when entities are disabled, short post-action fast-polling bursts, and zero fast-ticking Recorder database spam.
 
 ---
@@ -35,7 +36,11 @@ Designed with both fixed installations and **mobile setups (campervans, RVs, boa
 
 ## Installation
 
-### Option 1: HACS (Recommended)
+### Option 1: HACS / Marketplace (Recommended)
+
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ConnectedVan&repository=ha-teltonika-rutos-manager&category=integration)
+
+Or add it manually in HACS:
 
 1. Open **HACS** in Home Assistant.
 2. Click the three-dot menu (**⋮**) in the top right → **Custom repositories**.
@@ -64,6 +69,12 @@ Instead of using the router's `admin` account, create a dedicated API user in Ru
 ---
 
 ## Initial Setup
+
+After restarting Home Assistant, click the button below to launch the setup flow directly:
+
+[![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=teltonika_rutos)
+
+Or add it manually:
 
 1. Go to **Settings → Devices & Services → Add Integration**.
 2. Search for **Teltonika RutOS Manager**.
@@ -157,13 +168,43 @@ Firmware updates can be installed directly from **Home Assistant's native Update
 
 ### SMS Actions, Events & `SMS Notify`
 
-- **Incoming SMS:** `SMS Latest Message` (with `latest_id`, `latest_sender`, `latest_date`, `message_ids`, `recent_messages`), `SMS Count`, and a `teltonika_rutos_sms_received` Home Assistant event fired for every new SMS.
+- **Privacy-Safe Incoming SMS:** `SMS Count` exposes `message_ids`, `latest_id`, `latest_date`, and `latest_modem` — keeping SMS text and phone numbers out of HA states and Recorder history. Every new SMS also fires a `teltonika_rutos_sms_received` event.
 - **Named Notifications (`SMS Notify`):** Add `Alice: +15551234567, Bob: +15559876543` in Options to create `notify.<router>_sms_notify_alice` and `notify.<router>_sms_notify_bob` entities usable with Home Assistant's standard `notify.send_message` action.
-- **Actions (`services.yaml`):**
+- **Admin-Only Actions (`services.yaml`):** All 5 actions require a Home Assistant **admin** user and strictly validate the target router (`ServiceValidationError` if unloaded/missing):
+  - `teltonika_rutos.get_sms_messages` — returns stored SMS messages on demand (`SupportsResponse.ONLY`)
   - `teltonika_rutos.send_sms` — send an SMS to any phone number
   - `teltonika_rutos.delete_sms` — delete specific SMS IDs or clear the entire inbox (`delete_all: true`)
   - `teltonika_rutos.wifi_connect` — connect to a Wi-Fi SSID (password never stored in state)
   - `teltonika_rutos.set_failover_order` — set exact Multi-WAN failover priority order
+
+---
+
+## Bundled Lovelace Custom Cards (10 Cards)
+
+Teltonika RutOS Manager automatically registers a matching **10-card native-HA Lovelace suite** — no separate HACS frontend installation or manual resource setup required. Open any dashboard, click **Edit → + Add Card**, and search for **`Teltonika RutOS`**.
+
+> **Try all 10 cards interactively** (with Light/Dark mode, Captive Portal simulation, and complete YAML examples) in the **[Dashboard Cards & Live Demo](https://connected-van.com/docs/home-assistant-integrations/teltonika-rutos-manager/dashboard-cards)** guide.
+
+| Card Type | Purpose |
+| :--- | :--- |
+| `custom:rutos-summary-card` | Compact main-dashboard overview with signal bars, per-AP status, SIM data limits, alerts, reorderable tiles, and per-tile deep-link auto-scroll |
+| `custom:rutos-wifi-client-card` | Interactive Wi-Fi Catcher scanner, RAM-only password connect, Hidden SSID, Captive Portal banner, and 5 / 2.4 GHz band controls |
+| `custom:rutos-wan-failover-card` | Priority-sorted Multi-WAN stack, one-tap Primary WAN (`★`), aligned WAN/Failover switches, and expandable IP/Gateway/DNS details |
+| `custom:rutos-cellular-card` | Live operator/band/CA/speed, RSRP/RSRQ/RSSI/SINR quality dots, Active/Primary SIM & eSIM selectors, Data Roaming switches, and SIM Data Limit bars |
+| `custom:rutos-clients-card` | Wi-Fi AP switches with live client counts plus a collapsible, per-SSID filterable connected devices list |
+| `custom:rutos-vpn-card` | Dedicated multi-protocol VPN card (WireGuard, OpenVPN, Tailscale, IPsec, SSTP, ZeroTier) with toggle, traffic/IP/handshake, and Reconnect |
+| `custom:rutos-firewall-card` | Port Forwarding and Firewall Traffic Rule switches with protocol/port details |
+| `custom:rutos-sms-card` | Privacy-safe admin SMS inbox (backed by `get_sms_messages`), per-message delete, Delete All, and Quick Send composer |
+| `custom:rutos-gps-card` | GPS fix badge, satellites, Home Base distance, coordinates copy, and configurable Map Service (Google Maps, Mapy.com, Apple Maps, OSM, Waze) |
+| `custom:rutos-system-card` | Single- or multi-router CPU/RAM/Flash gauges, uptime, one-click Firmware Update, and safe Reboot |
+
+Quick YAML example (all options are also available in the Visual Card Editor):
+
+```yaml
+type: custom:rutos-summary-card
+title: Network Summary
+navigation_path: /lovelace/network
+```
 
 ### VPN & Firewall
 

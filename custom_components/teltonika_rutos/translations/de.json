@@ -1,5 +1,6 @@
 {
   "config": {
+    "flow_title": "{name}",
     "step": {
       "user": {
         "title": "Teltonika-Router verbinden",
@@ -37,6 +38,20 @@
           "username": "Benutzername",
           "password": "Passwort"
         }
+      },
+      "discovery_confirm": {
+        "title": "Entdeckten Teltonika-Router einrichten",
+        "description": "Teltonika RutOS-Router {name} unter {host} entdeckt. Geben Sie ein RutOS-API-Benutzerkonto ein, um die Einrichtung abzuschließen.",
+        "data": {
+          "host": "Host",
+          "username": "Benutzername",
+          "password": "Passwort",
+          "verify_ssl": "SSL-Zertifikat überprüfen"
+        },
+        "data_description": {
+          "host": "Vorausgefüllte Adresse des entdeckten Routers. Stellen Sie http:// für unverschlüsseltes HTTP voran.",
+          "verify_ssl": "Deaktiviert lassen, wenn der Router sein selbstsigniertes Zertifikat verwendet."
+        }
       }
     },
     "error": {
@@ -46,6 +61,7 @@
     },
     "abort": {
       "already_configured": "Dieser Router ist bereits konfiguriert.",
+      "not_rutos_device": "Das entdeckte Gerät stellt keine Teltonika RutOS 7.x REST-API bereit.",
       "reconfigure_successful": "Router-Verbindung aktualisiert.",
       "reauth_successful": "Erneute Authentifizierung erfolgreich."
     }

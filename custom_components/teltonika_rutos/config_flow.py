@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import re
 from typing import Any
+from urllib.parse import urlparse
 
+import aiohttp
 import voluptuous as vol
 
 from homeassistant import config_entries
@@ -12,6 +14,16 @@ from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.device_registry import format_mac
+
+try:
+    from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
+    from homeassistant.helpers.service_info.ssdp import SsdpServiceInfo
+    from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
+except ImportError:
+    from homeassistant.components.dhcp import DhcpServiceInfo  # type: ignore[no-redef]
+    from homeassistant.components.ssdp import SsdpServiceInfo  # type: ignore[no-redef]
+    from homeassistant.components.zeroconf import ZeroconfServiceInfo  # type: ignore[no-redef]
 
 from .api import RutOSApiClient, RutOSApiError, RutOSAuthError
 from .sensor import parse_coordinate, find_serial
@@ -44,6 +56,190 @@ class RutOSConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Teltonika RutOS Manager."""
 
     VERSION = 1
+
+    def __init__(self) -> None:
+        """Initialize flow state for discovered routers."""
+        self._discovered_host: str | None = None
+        self._discovered_name: str | None = None
+        self._discovered_use_ssl: bool = DEFAULT_USE_SSL
+        self._discovered_mac: str | None = None
+
+    def _host_or_mac_already_configured(self, host: str, mac: str | None = None) -> bool:
+        """Return True if an existing config entry already matches this router's host or MAC."""
+        host_l = host.strip().lower()
+        for entry in self._async_current_entries():
+            entry_host = str(entry.data.get(CONF_HOST, "")).strip().lower()
+            if entry_host and entry_host == host_l:
+                return True
+            if mac:
+                entry_mac = entry.data.get("mac")
+                if entry_mac and format_mac(str(entry_mac)) == mac:
+                    return True
+                if entry.unique_id and entry.unique_id.lower() == mac.lower():
+                    return True
+        return False
+
+    async def _async_probe_rutos(self, host: str) -> tuple[bool, bool]:
+        """Verify that the discovered host responds like a RutOS 7.x REST API router."""
+        session = async_get_clientsession(self.hass, verify_ssl=False)
+        timeout = aiohttp.ClientTimeout(total=3.0)
+        for use_ssl in (True, False):
+            scheme = "https" if use_ssl else "http"
+            url = f"{scheme}://{host}/api/system/device/status"
+            try:
+                async with session.get(url, ssl=False, timeout=timeout) as resp:
+                    if resp.status not in (200, 401, 403):
+                        continue
+                    body = await resp.json(content_type=None)
+                    if isinstance(body, dict) and any(
+                        k in body for k in ("success", "errors", "data")
+                    ):
+                        return True, use_ssl
+            except Exception:
+                continue
+        return False, True
+
+    async def _async_start_discovery(
+        self,
+        host: str,
+        name: str | None = None,
+        mac: str | None = None,
+    ) -> config_entries.ConfigFlowResult:
+        """Deduplicate, verify RutOS API support, and open discovery confirmation."""
+        clean_host = re.sub(r"^https?://", "", (host or "").strip(), flags=re.IGNORECASE).rstrip("/")
+        if not clean_host:
+            return self.async_abort(reason="not_rutos_device")
+
+        norm_mac = format_mac(mac) if mac else None
+        if self._host_or_mac_already_configured(clean_host, norm_mac):
+            return self.async_abort(reason="already_configured")
+        self._async_abort_entries_match({CONF_HOST: clean_host})
+
+        unique_hint = norm_mac or clean_host.lower()
+        await self.async_set_unique_id(unique_hint)
+        self._abort_if_unique_id_configured(updates={CONF_HOST: clean_host})
+
+        is_rutos, use_ssl = await self._async_probe_rutos(clean_host)
+        if not is_rutos:
+            return self.async_abort(reason="not_rutos_device")
+
+        clean_name = (name or "").strip() or clean_host
+        display = (
+            f"{clean_name} ({clean_host})"
+            if clean_name.lower() != clean_host.lower()
+            else clean_host
+        )
+        self._discovered_host = clean_host
+        self._discovered_name = clean_name
+        self._discovered_use_ssl = use_ssl
+        self._discovered_mac = norm_mac
+        self.context["title_placeholders"] = {"name": display}
+        return await self.async_step_discovery_confirm()
+
+    async def async_step_dhcp(
+        self, discovery_info: DhcpServiceInfo
+    ) -> config_entries.ConfigFlowResult:
+        """Handle Teltonika router discovered via DHCP."""
+        host = str(discovery_info.ip or "").strip()
+        mac = str(discovery_info.macaddress or "").strip() or None
+        hostname = str(discovery_info.hostname or "").strip() or None
+        return await self._async_start_discovery(host, hostname, mac)
+
+    async def async_step_ssdp(
+        self, discovery_info: SsdpServiceInfo
+    ) -> config_entries.ConfigFlowResult:
+        """Handle Teltonika router discovered via SSDP/UPnP."""
+        host = urlparse(str(discovery_info.ssdp_location or "")).hostname or ""
+        upnp = discovery_info.upnp if isinstance(discovery_info.upnp, dict) else {}
+        name = str(upnp.get("friendlyName") or upnp.get("modelName") or "").strip() or None
+        return await self._async_start_discovery(host, name)
+
+    async def async_step_zeroconf(
+        self, discovery_info: ZeroconfServiceInfo
+    ) -> config_entries.ConfigFlowResult:
+        """Handle Teltonika router discovered via Zeroconf/mDNS."""
+        host = str(discovery_info.host or "").strip()
+        raw_name = str(discovery_info.hostname or discovery_info.name or "").strip()
+        clean_name = re.sub(
+            r"\._https?\._tcp\.local\.?$|\.local\.?$", "", raw_name, flags=re.IGNORECASE
+        ).strip()
+        return await self._async_start_discovery(host, clean_name or None)
+
+    async def async_step_discovery_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Confirm credentials for an auto-discovered Teltonika router."""
+        errors: dict[str, str] = {}
+        default_host = self._discovered_host or "192.168.1.1"
+        if not self._discovered_use_ssl and not default_host.lower().startswith("http://"):
+            default_host = f"http://{default_host}"
+
+        if user_input is not None:
+            raw_host = user_input[CONF_HOST].strip()
+            use_ssl = not raw_host.lower().startswith("http://")
+            host = re.sub(r"^https?://", "", raw_host, flags=re.IGNORECASE).rstrip("/")
+            user_input[CONF_HOST] = host
+            user_input[CONF_USE_SSL] = use_ssl
+            if self._discovered_mac:
+                user_input["mac"] = self._discovered_mac
+
+            session = async_get_clientsession(
+                self.hass, verify_ssl=user_input.get(CONF_VERIFY_SSL, DEFAULT_VERIFY_SSL)
+            )
+            client = RutOSApiClient(
+                session=session,
+                host=host,
+                username=user_input[CONF_USERNAME],
+                password=user_input[CONF_PASSWORD],
+                use_ssl=use_ssl,
+                verify_ssl=user_input.get(CONF_VERIFY_SSL, DEFAULT_VERIFY_SSL),
+            )
+
+            try:
+                await client.login()
+                dev_info = await client.get_device_status()
+                serial = find_serial(dev_info)
+                if serial:
+                    await self.async_set_unique_id(str(serial))
+                    self._abort_if_unique_id_configured()
+                    user_input["serial"] = str(serial)
+                else:
+                    await self.async_set_unique_id(host)
+                    self._abort_if_unique_id_configured()
+
+                title = (
+                    dev_info.get("device_name")
+                    or dev_info.get("hostname")
+                    or self._discovered_name
+                    or host
+                )
+                return self.async_create_entry(title=f"{title} ({host})", data=user_input)
+            except RutOSAuthError:
+                errors["base"] = "invalid_auth"
+            except RutOSApiError:
+                errors["base"] = "cannot_connect"
+            except Exception:
+                errors["base"] = "unknown"
+
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_HOST, default=default_host): str,
+                vol.Required(CONF_USERNAME, default="admin"): str,
+                vol.Required(CONF_PASSWORD): selector.TextSelector(
+                    selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+                ),
+                vol.Optional(CONF_VERIFY_SSL, default=DEFAULT_VERIFY_SSL): bool,
+            }
+        )
+        return self.async_show_form(
+            step_id="discovery_confirm",
+            data_schema=schema,
+            errors=errors,
+            description_placeholders={
+                "name": self._discovered_name or default_host,
+                "host": self._discovered_host or default_host,
+            },
+        )
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None

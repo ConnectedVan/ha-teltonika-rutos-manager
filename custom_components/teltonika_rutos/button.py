@@ -273,14 +273,30 @@ async def async_wifi_connect(
             bssid=match.get("bssid"),
         )
 
-    # Automatically enable Multi-WAN Failover for newly created Wi-Fi client interfaces.
-    # RutOS takes a few seconds to register new wifi* interfaces in /failover/interfaces/config,
-    # and may key them by a WAN id (e.g. id="wan2", name="wifi1"), so match both id and name.
+    # Automatically enable 'Redirect captive portal' (trm_enabled) and Multi-WAN Failover
+    # for newly created Wi-Fi client interfaces. RutOS takes a few seconds to register new
+    # wifi* interfaces in /failover/interfaces/config and may key them by a WAN id
+    # (e.g. id="wan2", name="wifi1"), so match both id and name.
     try:
         enabled_nets: set[str] = set()
+        trm_enabled_ids: set[str] = set()
         for _attempt in range(3):
             await asyncio.sleep(2.5)
             fresh_wifi = await runtime.client.get_wireless_interfaces_config()
+            for cfg in fresh_wifi:
+                if (
+                    str(cfg.get("mode", "")).lower() in ("sta", "client")
+                    and str(cfg.get("ssid") or "") == target_ssid
+                    and cfg.get("id")
+                ):
+                    wid = str(cfg["id"]).strip()
+                    if wid and wid not in trm_enabled_ids:
+                        raw_trm = cfg.get("trm_enabled")
+                        trm_on = raw_trm is True or str(raw_trm).strip().lower() in ("1", "true", "yes", "on")
+                        if not trm_on:
+                            await runtime.client.set_wireless_captive_redirect(wid, True)
+                        trm_enabled_ids.add(wid)
+
             fo_ifaces = await runtime.client.get_failover_interfaces()
             if not fo_ifaces:
                 break
@@ -418,7 +434,7 @@ class RutOSSmsDeleteAllButton(ButtonEntity):
     """Delete all stored SMS messages on the router's cellular modem(s)."""
 
     _attr_has_entity_name = True
-    _attr_icon = "mdi:message-remove-outline"
+    _attr_icon = "mdi:delete-sweep"
 
     def __init__(self, runtime: RutOSRuntimeData, dev_info: DeviceInfo, prefix: str) -> None:
         self._runtime = runtime

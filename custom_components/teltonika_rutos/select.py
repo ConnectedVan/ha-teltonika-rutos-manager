@@ -21,7 +21,9 @@ from .sensor import (
     build_device_info,
     detect_failover_interfaces,
     get_device_prefix,
+    has_esim_support,
     has_wireless_support,
+    is_wifi_catcher_candidate,
     resolve_sim_label,
 )
 
@@ -59,13 +61,12 @@ async def async_setup_entry(
         entities.append(RutOSActiveSimSelect(runtime, dev_info, prefix))
         entities.append(RutOSPrimarySimSelect(runtime, dev_info, prefix))
 
-    esim_profiles = runtime.medium.data.get("esim_profiles", []) if runtime.medium.data else []
-    if esim_profiles:
+    if has_esim_support(runtime):
         entities.append(RutOSEsimProfileSelect(runtime, dev_info, prefix))
 
     fo_ifaces = detect_failover_interfaces(runtime)
     fo_members = runtime.medium.data.get("failover_members", []) if runtime.medium.data else []
-    if len(fo_ifaces) >= 2 and fo_members:
+    if len(fo_ifaces) >= 2 and (fo_members or is_wifi_catcher_candidate(runtime)):
         entities.append(RutOSFailoverPrimarySelect(runtime, dev_info, prefix))
 
     async_add_entities(entities)
@@ -374,7 +375,7 @@ class RutOSEsimProfileSelect(CoordinatorEntity, SelectEntity):
     @property
     def options(self) -> list[str]:
         opts = list(self._profile_map().keys())
-        return opts if opts else ["No eSIM profiles"]
+        return opts if opts else ["Switch to eSIM to view profiles"]
 
     @property
     def current_option(self) -> str | None:
@@ -410,7 +411,9 @@ class RutOSEsimProfileSelect(CoordinatorEntity, SelectEntity):
     async def async_select_option(self, option: str) -> None:
         info = self._profile_map().get(option)
         if not info:
-            raise HomeAssistantError(f"Unknown eSIM profile: {option}")
+            raise HomeAssistantError(
+                "No eSIM profiles available. Switch Cellular Active SIM to eSIM first."
+            )
         modems = (self.coordinator.data or {}).get("modems", []) or []
         modem_id = info["modem"] or (
             str(modems[0].get("id") or modems[0].get("modem_id") or "") if modems else ""
@@ -593,7 +596,11 @@ class RutOSFailoverPrimarySelect(CoordinatorEntity, SelectEntity):
         self._optimistic_until: float = 0.0
 
     def _ordered(self) -> list[dict[str, Any]]:
-        return detect_failover_interfaces(self._runtime)
+        return [
+            item
+            for item in detect_failover_interfaces(self._runtime)
+            if not str(item.get("id") or "").startswith("__virtual_")
+        ]
 
     @property
     def options(self) -> list[str]:

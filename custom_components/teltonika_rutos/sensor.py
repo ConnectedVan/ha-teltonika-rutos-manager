@@ -251,6 +251,115 @@ def wifi_band_slug(band: str) -> str:
     return "wifi_5ghz" if "5" in band else "wifi_2_4ghz"
 
 
+def has_dual_band_radios(runtime: RutOSRuntimeData) -> bool:
+    """Return True when the router hardware exposes both 2.4 GHz and 5 GHz radios."""
+    fast = runtime.fast.data or {}
+    med = runtime.medium.data or {}
+    radio_ids: set[str] = set()
+    bands: set[str] = set()
+    for dev in (fast.get("wifi_devices", []) or []) + (med.get("wifi_devices_config", []) or []):
+        if not isinstance(dev, dict):
+            continue
+        rid = str(dev.get("id") or dev.get("name") or "").strip().lower()
+        if rid:
+            radio_ids.add(rid)
+        b = str(dev.get("band") or "").lower()
+        if "5" in b:
+            bands.add("5")
+        elif "2" in b:
+            bands.add("2.4")
+    return len(bands) >= 2 or len(radio_ids) >= 2
+
+
+def is_wifi_catcher_candidate(runtime: RutOSRuntimeData) -> bool:
+    """Return True on dual-band routers acting as Wi-Fi Client catchers (even with 0 saved Wi-Fi networks)."""
+    if not has_dual_band_radios(runtime):
+        return False
+    if get_wifi_sta_band_map(runtime):
+        return True
+    med = runtime.medium.data or {}
+    # Dedicated non-cellular Wi-Fi catcher router with 0 saved STA networks at boot
+    if med.get("modems"):
+        return False
+    return True
+
+
+def has_esim_support(runtime: RutOSRuntimeData) -> bool:
+    """Return True if the router has eSIM hardware (even when a physical SIM is currently active)."""
+    med = runtime.medium.data or {}
+    if med.get("esim_profiles"):
+        return True
+    for sim in med.get("sim_cards_config", []) or []:
+        if not isinstance(sim, dict):
+            continue
+        sid = str(sim.get("id") or "").strip().lower()
+        pos = str(sim.get("position") or sim.get("slot") or "").strip()
+        stype = str(sim.get("type") or "").strip().lower()
+        if (
+            pos == "3"
+            or "esim" in sid
+            or "e1" in sid
+            or stype == "esim"
+            or sim.get("esim") is True
+            or str(sim.get("esim") or "").strip().lower() in ("1", "true", "yes", "on")
+        ):
+            return True
+    for cfg in med.get("interfaces_config", []) or []:
+        if not isinstance(cfg, dict):
+            continue
+        iid = str(cfg.get("id") or "").strip().lower()
+        if iid.startswith("mob") and ("esim" in iid or iid.endswith("e1") or "s3" in iid):
+            return True
+    for m in med.get("modems", []) or []:
+        if isinstance(m, dict) and (
+            m.get("esim_supported") is True
+            or str(m.get("esim_supported") or "").strip().lower() in ("1", "true", "yes", "on")
+        ):
+            return True
+    return False
+
+
+def is_wifi_client_blocked_behind_portal(runtime: RutOSRuntimeData) -> bool:
+    """Return True if a connected Wi-Fi client WAN has an IPv4 address yet Failover marks it offline."""
+    fast = runtime.fast.data or {}
+    band_map = get_wifi_sta_band_map(runtime)
+    if not band_map:
+        return False
+
+    statuses = fast.get("interfaces_status", []) or []
+    fo_status = fast.get("failover_status", {})
+    if not isinstance(fo_status, dict) or not fo_status:
+        return False
+
+    wifi_ids = set(band_map.keys())
+    has_blocked = False
+    for iface in statuses:
+        if not isinstance(iface, dict):
+            continue
+        iid = str(iface.get("id") or iface.get("name") or "").strip()
+        iname = str(iface.get("name") or "").strip()
+        if iid not in wifi_ids and iname not in wifi_ids:
+            continue
+        is_up = (
+            iface.get("up") is True
+            or iface.get("is_up") is True
+            or str(iface.get("state") or "").strip().lower() in ("up", "running")
+        )
+        addrs = iface.get("ipv4-address") or iface.get("ipv4_address") or iface.get("ipaddrs")
+        has_ip = bool(addrs)
+        if not (is_up and has_ip):
+            continue
+        fo_entry = fo_status.get(iid) or fo_status.get(iname)
+        if not isinstance(fo_entry, dict):
+            continue
+        st = str(fo_entry.get("status") or "").strip().lower()
+        if st == "online":
+            return False
+        if st in ("offline", "disconnecting"):
+            has_blocked = True
+    return has_blocked
+
+
 def resolve_live_iface_id(
     runtime: RutOSRuntimeData, default_iface_id: str, wifi_band: str | None
 ) -> str | None:
@@ -369,6 +478,24 @@ def detect_wan_interfaces(runtime: RutOSRuntimeData) -> list[dict[str, Any]]:
                     "status": status_by_id.get(iface_id, {}),
                 }
             )
+
+    # On dual-band Wi-Fi Client catcher routers booted with 0 or 1 connected bands,
+    # always pre-register both 5 GHz and 2.4 GHz virtual band slots so restarting
+    # after "Forget Network" never drops WAN entities or requires reloading HA.
+    present_bands = {w["wifi_band"] for w in wans if w.get("wifi_band")}
+    if len(present_bands) < 2 and is_wifi_catcher_candidate(runtime):
+        for band in ("5 GHz", "2.4 GHz"):
+            if band not in present_bands:
+                wans.append(
+                    {
+                        "id": f"__virtual_{wifi_band_slug(band)}__",
+                        "label": f"Wi-Fi {band}",
+                        "wifi_band": band,
+                        "uid_slug": wifi_band_slug(band),
+                        "cfg": {},
+                        "status": {},
+                    }
+                )
     return wans
 
 
@@ -556,6 +683,36 @@ def detect_failover_interfaces(runtime: RutOSRuntimeData) -> list[dict[str, Any]
                 "network_type": str(cfg.get("network_type") or ""),
             }
         )
+
+    # On dual-band Wi-Fi Client catcher routers booted with 0 or 1 connected bands,
+    # always pre-register both 5 GHz and 2.4 GHz Failover slots so restarting with no
+    # saved Wi-Fi network keeps entity unique_ids stable and never requires a reload.
+    present_fo_bands = {e["wifi_band"]: e for e in entries if e.get("wifi_band")}
+    if len(present_fo_bands) < 2 and is_wifi_catcher_candidate(runtime):
+        existing_5 = present_fo_bands.get("5 GHz")
+        existing_24 = present_fo_bands.get("2.4 GHz")
+        for missing_band in ("5 GHz", "2.4 GHz"):
+            if missing_band in present_fo_bands:
+                continue
+            if missing_band == "5 GHz":
+                base_metric = (existing_24["sort_metric"] - 1) if existing_24 else 1
+                base_pos = existing_24["policy_pos"] if existing_24 else 0
+            else:
+                base_metric = (existing_5["sort_metric"] + 1) if existing_5 else 2
+                base_pos = existing_5["policy_pos"] if existing_5 else 1
+            entries.append(
+                {
+                    "id": f"__virtual_{wifi_band_slug(missing_band)}__",
+                    "label": f"Wi-Fi {missing_band}",
+                    "wifi_band": missing_band,
+                    "uid_slug": wifi_band_slug(missing_band),
+                    "metric": None,
+                    "sort_metric": base_metric,
+                    "iface_metric": base_metric,
+                    "policy_pos": base_pos,
+                    "network_type": "wifi",
+                }
+            )
 
     entries.sort(
         key=lambda x: (
@@ -750,7 +907,6 @@ async def async_setup_entry(
                 RutOSModemTemperatureSensor(runtime.medium, dev_info, prefix),
                 RutOSMobileThroughputSensor(runtime.fast, dev_info, prefix, "dl"),
                 RutOSMobileThroughputSensor(runtime.fast, dev_info, prefix, "ul"),
-                RutOSSmsSensor(runtime.slow, dev_info, prefix),
                 RutOSSmsCountSensor(runtime.slow, dev_info, prefix),
             ]
         )
@@ -2692,16 +2848,11 @@ class RutOSActiveSimSensor(CoordinatorEntity, SensorEntity):
         modem_id = str(m.get("id") or m.get("modem_id") or "").strip()
         if modem_id:
             attrs["modem_id"] = modem_id
-        for dst, keys in (
-            ("imei", ("imei",)),
-            ("iccid", ("iccid", "sim_iccid")),
-            ("apn", ("apn", "pdn_apn")),
-        ):
-            for k in keys:
-                val = m.get(k)
-                if val not in (None, "", "N/A"):
-                    attrs[dst] = str(val).strip()
-                    break
+        for k in ("apn", "pdn_apn"):
+            val = m.get(k)
+            if val not in (None, "", "N/A"):
+                attrs["apn"] = str(val).strip()
+                break
         if "apn" not in attrs:
             for cfg in data.get("interfaces_config", []) or []:
                 if not isinstance(cfg, dict):
@@ -3477,47 +3628,6 @@ def _sort_sms_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(valid, key=_key, reverse=True)
 
 
-class RutOSSmsSensor(CoordinatorEntity, SensorEntity):
-    _attr_has_entity_name = True
-    _attr_icon = "mdi:message-text"
-
-    def __init__(self, coordinator, dev_info: DeviceInfo, prefix: str) -> None:
-        super().__init__(coordinator)
-        self._attr_device_info = dev_info
-        self._attr_name = "SMS Latest Message"
-        self._attr_unique_id = f"{prefix}_sensor_sms_latest"
-
-    @property
-    def native_value(self) -> str:
-        msgs = _sort_sms_messages(self.coordinator.data.get("messages", []))
-        if not msgs:
-            return "No messages"
-        latest = msgs[0]
-        sender = latest.get("sender") or latest.get("number") or "Unknown"
-        text = latest.get("message") or latest.get("text") or ""
-        return f"{sender}: {text}"[:250]
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        msgs = _sort_sms_messages(self.coordinator.data.get("messages", []))
-        msg_ids = [
-            m.get("id") if m.get("id") is not None else m.get("index")
-            for m in msgs
-            if (m.get("id") is not None or m.get("index") is not None)
-        ]
-        attrs: dict[str, Any] = {
-            "message_ids": msg_ids,
-            "recent_messages": msgs[:10],
-        }
-        if msgs:
-            latest = msgs[0]
-            attrs["latest_id"] = latest.get("id") if latest.get("id") is not None else latest.get("index")
-            attrs["latest_sender"] = latest.get("sender") or latest.get("number")
-            attrs["latest_date"] = latest.get("date") or latest.get("timestamp")
-            attrs["latest_modem"] = latest.get("modem_id") or latest.get("modem")
-        return attrs
-
-
 class RutOSSmsCountSensor(CoordinatorEntity, SensorEntity):
     _attr_has_entity_name = True
     _attr_state_class = SensorStateClass.MEASUREMENT
@@ -3533,3 +3643,21 @@ class RutOSSmsCountSensor(CoordinatorEntity, SensorEntity):
     def native_value(self) -> int:
         msgs = self.coordinator.data.get("messages", [])
         return len([m for m in msgs if isinstance(m, dict)])
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        msgs = _sort_sms_messages(self.coordinator.data.get("messages", []))
+        msg_ids = [
+            m.get("id") if m.get("id") is not None else m.get("index")
+            for m in msgs
+            if (m.get("id") is not None or m.get("index") is not None)
+        ]
+        attrs: dict[str, Any] = {
+            "message_ids": msg_ids,
+        }
+        if msgs:
+            latest = msgs[0]
+            attrs["latest_id"] = latest.get("id") if latest.get("id") is not None else latest.get("index")
+            attrs["latest_date"] = latest.get("date") or latest.get("timestamp")
+            attrs["latest_modem"] = latest.get("modem_id") or latest.get("modem")
+        return attrs

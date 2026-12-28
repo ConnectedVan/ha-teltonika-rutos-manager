@@ -1,5 +1,6 @@
 {
   "config": {
+    "flow_title": "{name}",
     "step": {
       "user": {
         "title": "Conectar un router Teltonika",
@@ -37,6 +38,20 @@
           "username": "Usuario",
           "password": "Contraseña"
         }
+      },
+      "discovery_confirm": {
+        "title": "Configurar router Teltonika descubierto",
+        "description": "Se descubrió el router Teltonika RutOS {name} en {host}. Introduzca una cuenta de API RutOS para finalizar la configuración.",
+        "data": {
+          "host": "Host",
+          "username": "Usuario",
+          "password": "Contraseña",
+          "verify_ssl": "Verificar certificado SSL"
+        },
+        "data_description": {
+          "host": "Dirección prerrellenada del router descubierto. Anteponga http:// para HTTP sin cifrar.",
+          "verify_ssl": "Déjelo desactivado si el router utiliza su certificado autofirmado."
+        }
       }
     },
     "error": {
@@ -46,6 +61,7 @@
     },
     "abort": {
       "already_configured": "Este router ya está configurado.",
+      "not_rutos_device": "El dispositivo descubierto no expone la API REST de Teltonika RutOS 7.x.",
       "reconfigure_successful": "Conexión del router actualizada.",
       "reauth_successful": "Reautenticación completada."
     }
