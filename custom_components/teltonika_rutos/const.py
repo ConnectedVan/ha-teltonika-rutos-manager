@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from homeassistant.const import Platform
 
 DOMAIN = "teltonika_rutos"
-FRONTEND_VERSION = "1.1.0"
+FRONTEND_VERSION = "1.1.1"
 FRONTEND_CARDS_FILENAME = "teltonika-rutos-cards.js"
 FRONTEND_CARDS_URL = f"/{DOMAIN}/{FRONTEND_CARDS_FILENAME}"
 

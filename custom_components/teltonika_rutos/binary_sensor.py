@@ -41,7 +41,7 @@ async def async_setup_entry(
         entities.extend(
             [
                 RutOSRoamingBinarySensor(runtime, dev_info, prefix),
-                RutOSMobileDataConnectedBinarySensor(runtime.medium, dev_info, prefix),
+                RutOSMobileDataConnectedBinarySensor(runtime, dev_info, prefix),
             ]
         )
 
@@ -129,18 +129,92 @@ class RutOSMobileDataConnectedBinarySensor(CoordinatorEntity, BinarySensorEntity
     _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
     _attr_icon = "mdi:cellphone-wireless"
 
-    def __init__(self, coordinator, dev_info: DeviceInfo, prefix: str) -> None:
-        super().__init__(coordinator)
+    def __init__(self, runtime: RutOSRuntimeData, dev_info: DeviceInfo, prefix: str) -> None:
+        super().__init__(runtime.medium)
+        self._runtime = runtime
         self._attr_device_info = dev_info
         self._attr_name = "Cellular Mobile Data Connected"
         self._attr_unique_id = f"{prefix}_binary_sensor_cellular_mobile_data_connected"
+
+    @staticmethod
+    def _parse_data_conn_state(val: Any) -> bool | None:
+        if val is None:
+            return None
+        if isinstance(val, bool):
+            return val
+        s = str(val).strip().lower()
+        if not s:
+            return None
+        if s in ("connected", "up", "online", "active", "1", "true", "yes"):
+            return True
+        if s in ("disconnected", "down", "offline", "inactive", "0", "false", "no"):
+            return False
+        if "disconnected" in s or "not connected" in s:
+            return False
+        if "connected" in s:
+            return True
+        return None
+
+    def _mobile_interface_state(self) -> bool | None:
+        """Fallback: inspect live mobile WAN interfaces in /interfaces/status."""
+        fast = self._runtime.fast.data or {}
+        statuses = fast.get("interfaces_status") or []
+        if not isinstance(statuses, list):
+            return None
+        saw_mobile = False
+        for iface in statuses:
+            if not isinstance(iface, dict):
+                continue
+            iid = str(iface.get("id") or "").strip().lower()
+            name = str(iface.get("name") or "").strip().lower()
+            proto = str(iface.get("proto") or "").strip().lower()
+            is_mobile = (
+                iid.startswith("mob")
+                or name.startswith("mob")
+                or proto in ("wwan", "qmi", "ncm", "mbim", "3g", "modemmanager")
+            )
+            if not is_mobile:
+                continue
+            saw_mobile = True
+            is_up = (
+                iface.get("up") is True
+                or iface.get("is_up") is True
+                or str(iface.get("state") or "").strip().lower() in ("up", "running")
+            )
+            has_ip = False
+            for addr_key in ("ipv4-address", "ipv4_address", "ipv6-address", "ipv6_address"):
+                arr = iface.get(addr_key)
+                if isinstance(arr, list) and arr:
+                    has_ip = True
+                    break
+            if is_up and has_ip:
+                return True
+        return False if saw_mobile else None
 
     @property
     def is_on(self) -> bool | None:
         modems = self.coordinator.data.get("modems", []) if self.coordinator.data else []
         if not modems:
             return None
-        return str(modems[0].get("data_conn_state", "")).strip().lower() == "connected"
+        m = modems[0]
+        parsed: bool | None = None
+        for key in ("data_conn_state", "connstate", "data_state", "connection_state"):
+            if key in m:
+                parsed = self._parse_data_conn_state(m.get(key))
+                if parsed is not None:
+                    break
+
+        if parsed is True:
+            return True
+
+        # Fallback to live mobile interface state (covers RUT2 / older RutOS 7.06 firmware
+        # where /modems/status omits data_conn_state or uses different wording).
+        iface_up = self._mobile_interface_state()
+        if iface_up is True:
+            return True
+        if parsed is False:
+            return False
+        return iface_up
 
 
 class RutOSCaptivePortalBinarySensor(CoordinatorEntity, BinarySensorEntity):

@@ -2,6 +2,18 @@
 
 All notable changes to **Teltonika RutOS Manager** are documented in this file.
 
+## [1.1.1] - 2026-12-29
+
+### Fixed
+- **SMS Newest-First Sorting (ctime & Regional Date Formats):** Parsed SMS timestamps into actual dates (including locale-independent ctime strings like `Wed Aug 12 08:34:45 2026` returned by RUT2 / older RutOS 7.06 firmware, ISO 8601, slash/dot dates, and epoch timestamps) before sorting newest-first, fixing wrong ordering and stale `latest_date` / `latest_id` values.
+- **Cellular Mobile Data Connected on RUT2 / RutOS 7.06:** Expanded `data_conn_state` parsing (`connected`, `up`, `online`, `active`), added a live fallback to mobile interfaces (`mob*` / `wwan`) in `/interfaces/status` when `data_conn_state` is missing or uses alternate wording, and returned `unknown` instead of `off` when no connection status is available.
+- **ZeroTier & Multi-Protocol VPN Status Parsing:** Handled nested `/zerotier/status` responses (`networks`, `online`, `assigned_addresses`, `ip_addresses`, `nwid` / `network_id` matching), added a fallback to live `zt*` interfaces in `/interfaces/status`, and returned `unknown` instead of falsely reporting `down` when an enabled VPN has no usable status field.
+- **Consistent `Failover Active WAN` Naming:** Always resolved the active WAN fallback interface through the friendly WAN name map (stripping `_4`/`_6` suffixes), preventing Wi-Fi client WANs from flapping between raw `wifi1` and `Wi-Fi 2.4 GHz`.
+
+### Improved (Bundled Lovelace Cards)
+- **Clean Offline / Unreachable Card State:** All 10 bundled cards now detect when a router's entities are all `unavailable` and display a clean `Offline` / unreachable state instead of showing misleading fallback values (`No Carrier`, `0 devices`, `No Fix`, or empty switches). In dual-router setups, if only one router is offline, the online router's tiles continue working normally.
+- **Active SIM Name in Network Summary:** Added the active SIM name inline on the Cellular tile's existing metadata line (e.g. `SIM1 · 5G NSA · 76%`) without adding extra lines or changing card height.
+
 ## [1.1.0] - 2026-12-28
 
 ### Added

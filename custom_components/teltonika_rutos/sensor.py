@@ -1346,11 +1346,15 @@ class RutOSActiveWanSensor(CoordinatorEntity, SensorEntity):
 
         working = [c for c in candidates if not _is_inactive(c)]
         best = min(working or candidates, key=self._metric_of)
+        friendly_map = get_wan_friendly_map(self._runtime)
         best_id = str(best.get("id") or best.get("name") or best.get("interface") or "")
-        live_name = str(best.get("name") or "").strip()
-        if live_name and live_name != best_id:
-            return live_name, best_id or None
-        return format_wan_label(best_id, get_wan_friendly_map(self._runtime)), best_id or None
+        label = format_wan_label(best_id, friendly_map)
+        base_id = re.sub(r"_[46]$", "", best_id)
+        if label in (best_id, base_id):
+            live_name = str(best.get("name") or "").strip()
+            if live_name:
+                label = format_wan_label(live_name, friendly_map)
+        return label, best_id or None
 
     @property
     def native_value(self) -> str:
@@ -2595,6 +2599,91 @@ def detect_vpn_instances(runtime: RutOSRuntimeData) -> list[dict[str, Any]]:
     return instances
 
 
+def _extract_vpn_ip(row: dict[str, Any]) -> str | None:
+    """Extract an IP address from a RutOS VPN status row across all protocols."""
+    for ip_key in (
+        "ip",
+        "ipaddr",
+        "ip_address",
+        "tailscale_ip",
+        "local_ip",
+        "address",
+        "assigned_addresses",
+        "ip_addresses",
+        "ips",
+    ):
+        val = row.get(ip_key)
+        if isinstance(val, list) and val:
+            first = val[0]
+            if isinstance(first, dict):
+                first = first.get("address") or first.get("ip") or ""
+            text = str(first).strip()
+            if text:
+                return text.split("/")[0]
+        elif isinstance(val, str) and val.strip():
+            return val.strip().split(",")[0].strip().split("/")[0]
+    return None
+
+
+def _resolve_vpn_interface_fallback(
+    runtime: RutOSRuntimeData, family: str, instance_id: str, instance_name: str = ""
+) -> dict[str, Any]:
+    """Fallback to /interfaces/status when a VPN status endpoint omits per-instance details."""
+    fast = runtime.fast.data or {}
+    statuses = fast.get("interfaces_status") or []
+    if not isinstance(statuses, list):
+        return {}
+
+    wanted = {
+        str(x).strip().lower()
+        for x in (instance_id, instance_name)
+        if x and str(x).strip()
+    }
+    for iface in statuses:
+        if not isinstance(iface, dict):
+            continue
+        iid = str(iface.get("id") or "").strip().lower()
+        name = str(iface.get("name") or "").strip().lower()
+        dev = str(iface.get("device") or iface.get("l3_device") or iface.get("ifname") or "").strip().lower()
+        proto = str(iface.get("proto") or "").strip().lower()
+        matched = False
+        if family == "zerotier":
+            matched = (
+                dev.startswith("zt")
+                or iid.startswith("zt")
+                or "zerotier" in iid
+                or "zerotier" in proto
+                or bool(wanted & {iid, name, dev})
+            )
+        elif wanted and (wanted & {iid, name, dev}):
+            matched = True
+        if not matched:
+            continue
+
+        is_up = (
+            iface.get("up") is True
+            or iface.get("is_up") is True
+            or str(iface.get("state") or "").strip().lower() in ("up", "running")
+        )
+        ip = None
+        for addr_key in ("ipv4-address", "ipv4_address", "ipv6-address", "ipv6_address"):
+            arr = iface.get(addr_key)
+            if isinstance(arr, list) and arr:
+                first = arr[0]
+                if isinstance(first, dict) and first.get("address"):
+                    ip = str(first["address"]).split("/")[0]
+                    break
+                if isinstance(first, str) and first.strip():
+                    ip = first.strip().split("/")[0]
+                    break
+        if is_up or ip:
+            res: dict[str, Any] = {"up": True}
+            if ip:
+                res["ip_address"] = ip
+            return res
+    return {}
+
+
 def resolve_vpn_status_row(
     runtime: RutOSRuntimeData, family: str, instance_id: str, instance_name: str = ""
 ) -> dict[str, Any]:
@@ -2604,23 +2693,74 @@ def resolve_vpn_status_row(
     status = (med.get("vpn_statuses") or {}).get(family)
     cfg_ids = [str(c["id"]) for c in vpn_cfgs if isinstance(c, dict) and c.get("id")]
 
+    cfg_row: dict[str, Any] = {}
+    for c in vpn_cfgs:
+        if isinstance(c, dict) and str(c.get("id") or "") == instance_id:
+            cfg_row = c
+            break
+
+    candidate_keys: list[str] = []
+    for k in (
+        instance_id,
+        instance_name,
+        cfg_row.get("network_id"),
+        cfg_row.get("nwid"),
+        cfg_row.get("network"),
+        cfg_row.get("name"),
+    ):
+        ks = str(k or "").strip()
+        if ks and ks not in candidate_keys:
+            candidate_keys.append(ks)
+    candidate_keys_low = {k.lower() for k in candidate_keys}
+
     rows: dict[str, dict[str, Any]] = {}
+    items: list[dict[str, Any]] = []
+    parent_meta: dict[str, Any] = {}
+
     if isinstance(status, dict):
-        if status and all(isinstance(v, dict) for v in status.values()):
+        # Some RutOS endpoints (e.g. ZeroTier) return {online, version, networks: [...]}
+        nested_list = None
+        for list_key in ("networks", "instances", "tunnels", "connections"):
+            val = status.get(list_key)
+            if isinstance(val, list) and any(isinstance(x, dict) for x in val):
+                nested_list = [x for x in val if isinstance(x, dict)]
+                parent_meta = {
+                    k: v for k, v in status.items() if k != list_key and not isinstance(v, (list, dict))
+                }
+                break
+
+        if nested_list is not None:
+            items = [{**parent_meta, **x} for x in nested_list]
+        elif status and all(isinstance(v, dict) for v in status.values()):
             rows = {str(k): v for k, v in status.items()}
-        elif status and len(cfg_ids) == 1:
-            rows = {cfg_ids[0]: status}
+            items = list(rows.values())
+        elif status:
+            if len(cfg_ids) == 1:
+                rows = {cfg_ids[0]: status}
+            items = [status]
     elif isinstance(status, list):
         items = [x for x in status if isinstance(x, dict)]
-        if items and all(x.get("id") is not None for x in items):
-            rows = {str(x["id"]): x for x in items}
-        elif items and len(items) == len(cfg_ids):
-            rows = dict(zip(cfg_ids, items))
 
-    if instance_id in rows:
-        return rows[instance_id]
-    if instance_name and instance_name in rows:
-        return rows[instance_name]
+    if items:
+        for item in items:
+            for id_key in ("id", "name", "nwid", "network_id", "network", "instance"):
+                val = str(item.get(id_key) or "").strip()
+                if val and val not in rows:
+                    rows[val] = item
+        if len(items) == len(cfg_ids):
+            for cid, item in zip(cfg_ids, items):
+                rows.setdefault(cid, item)
+
+    for k in candidate_keys:
+        if k in rows:
+            return rows[k]
+    for rk, rv in rows.items():
+        if rk.lower() in candidate_keys_low:
+            return rv
+    if len(items) == 1 and len(cfg_ids) == 1:
+        return items[0]
+    if parent_meta and len(cfg_ids) == 1:
+        return parent_meta
     return {}
 
 
@@ -2660,12 +2800,31 @@ class RutOSVpnStatusSensor(CoordinatorEntity, SensorEntity):
         return {}
 
     def _row(self) -> dict[str, Any]:
-        return resolve_vpn_status_row(
+        row = resolve_vpn_status_row(
+            self._runtime, self._family, self._instance_id, self._instance_name
+        )
+        if row:
+            return row
+        return _resolve_vpn_interface_fallback(
             self._runtime, self._family, self._instance_id, self._instance_name
         )
 
+    @staticmethod
+    def _parse_bool_flag(val: Any) -> bool | None:
+        if isinstance(val, bool):
+            return val
+        if isinstance(val, (int, float)):
+            return bool(val)
+        if isinstance(val, str):
+            low = val.strip().lower()
+            if low in ("1", "true", "yes", "on", "up", "online", "connected", "running", "active", "ok"):
+                return True
+            if low in ("0", "false", "no", "off", "down", "offline", "disconnected", "stopped", "inactive"):
+                return False
+        return None
+
     @property
-    def native_value(self) -> str:
+    def native_value(self) -> str | None:
         cfg = self._cfg()
         if cfg:
             raw_en = cfg.get(self._enable_key)
@@ -2675,16 +2834,36 @@ class RutOSVpnStatusSensor(CoordinatorEntity, SensorEntity):
                 return "down"
 
         row = self._row()
-        raw = str(row.get("status") or row.get("state") or "").strip()
+        if not row:
+            return None
+
+        raw = str(
+            row.get("status")
+            or row.get("state")
+            or row.get("connection_state")
+            or row.get("conn_state")
+            or ""
+        ).strip()
         if not raw:
-            if row.get("up") is True or row.get("connected") is True or row.get("running") is True:
+            saw_false = False
+            for flag_key in ("up", "connected", "running", "online", "active", "is_up"):
+                if flag_key in row:
+                    parsed = self._parse_bool_flag(row.get(flag_key))
+                    if parsed is True:
+                        return "up"
+                    if parsed is False:
+                        saw_false = True
+            if _extract_vpn_ip(row):
                 return "up"
-            return "down"
+            if saw_false:
+                return "down"
+            return None
+
         low = raw.lower()
         words = set(re.findall(r"[a-z]+", low))
-        if words & {"disconnected", "stopped", "inactive", "down", "disabled", "off", "failed", "error"}:
+        if words & {"disconnected", "stopped", "inactive", "down", "disabled", "off", "failed", "error", "offline", "denied"}:
             return "down"
-        if words & {"connecting", "reconnecting", "starting", "initializing"}:
+        if words & {"connecting", "reconnecting", "starting", "initializing", "requesting"}:
             return "connecting"
         if words & {"connected", "running", "active", "up", "established", "installed", "online", "ok"}:
             return "up"
@@ -2697,17 +2876,14 @@ class RutOSVpnStatusSensor(CoordinatorEntity, SensorEntity):
             "protocol": VPN_FAMILY_MAP[self._family].label,
             "instance_id": self._instance_id,
         }
-        raw = row.get("status") or row.get("state")
+        raw = row.get("status") or row.get("state") or row.get("connection_state") or row.get("conn_state")
         if raw is not None and str(raw).strip():
             attrs["raw_status"] = str(raw).strip()
-        for ip_key in ("ip", "ipaddr", "ip_address", "tailscale_ip", "local_ip", "address"):
-            val = row.get(ip_key)
-            if isinstance(val, list) and val:
-                attrs["ip_address"] = str(val[0]).split("/")[0]
-                break
-            if isinstance(val, str) and val.strip():
-                attrs["ip_address"] = val.strip().split("/")[0]
-                break
+        elif row.get("online") is not None:
+            attrs["raw_status"] = "online" if self._parse_bool_flag(row.get("online")) else "offline"
+        ip = _extract_vpn_ip(row)
+        if ip:
+            attrs["ip_address"] = ip
         for src, dst in (("rx", "rx_mb"), ("rx_bytes", "rx_mb"), ("tx", "tx_mb"), ("tx_bytes", "tx_mb")):
             if dst not in attrs and row.get(src) is not None:
                 try:
@@ -3616,13 +3792,112 @@ class RutOSCaptiveUrlSensor(CoordinatorEntity, SensorEntity):
 # SMS Sensors
 # ---------------------------------------------------------------------------
 
+_SMS_MONTHS: dict[str, int] = {
+    "jan": 1,
+    "feb": 2,
+    "mar": 3,
+    "apr": 4,
+    "may": 5,
+    "jun": 6,
+    "jul": 7,
+    "aug": 8,
+    "sep": 9,
+    "oct": 10,
+    "nov": 11,
+    "dec": 12,
+}
+
+_SMS_CTIME_RE = re.compile(
+    r"^(?:[A-Za-z]{3,9},?\s+)?([A-Za-z]{3})[A-Za-z]*\.?\s+(\d{1,2})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s+(\d{4})$"
+)
+_SMS_DMY_MON_RE = re.compile(
+    r"^(?:[A-Za-z]{3,9},?\s+)?(\d{1,2})\s+([A-Za-z]{3})[A-Za-z]*\.?\s+(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$"
+)
+
+
+def _parse_sms_timestamp(raw: Any) -> float:
+    """Parse RutOS SMS timestamps (ISO, ctime like 'Wed Aug 12 08:34:45 2026', epoch) into UTC epoch seconds."""
+    if raw is None:
+        return 0.0
+    if isinstance(raw, (int, float)):
+        val = float(raw)
+        return val / 1000.0 if val > 1e11 else val
+    s = str(raw).strip()
+    if not s:
+        return 0.0
+    if re.fullmatch(r"\d+(?:\.\d+)?", s):
+        val = float(s)
+        return val / 1000.0 if val > 1e11 else val
+
+    # 1. Locale-independent ctime format: "Wed Aug 12 08:34:45 2026"
+    m = _SMS_CTIME_RE.match(s)
+    if m:
+        mon = _SMS_MONTHS.get(m.group(1).lower())
+        if mon:
+            try:
+                return datetime(
+                    int(m.group(6)),
+                    mon,
+                    int(m.group(2)),
+                    int(m.group(3)),
+                    int(m.group(4)),
+                    int(m.group(5) or 0),
+                    tzinfo=UTC,
+                ).timestamp()
+            except ValueError:
+                pass
+
+    # 2. Locale-independent "12 Aug 2026 08:34:45"
+    m = _SMS_DMY_MON_RE.match(s)
+    if m:
+        mon = _SMS_MONTHS.get(m.group(2).lower())
+        if mon:
+            try:
+                return datetime(
+                    int(m.group(3)),
+                    mon,
+                    int(m.group(1)),
+                    int(m.group(4) or 0),
+                    int(m.group(5) or 0),
+                    int(m.group(6) or 0),
+                    tzinfo=UTC,
+                ).timestamp()
+            except ValueError:
+                pass
+
+    # 3. ISO 8601 (e.g. "2026-12-20 15:44:37", "2026-12-20T15:44:37Z")
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=UTC)
+        return dt.timestamp()
+    except ValueError:
+        pass
+
+    # 4. Common numeric slash/dot formats
+    for fmt in (
+        "%Y/%m/%d %H:%M:%S",
+        "%Y/%m/%d %H:%M",
+        "%d.%m.%Y %H:%M:%S",
+        "%d.%m.%Y %H:%M",
+        "%d/%m/%Y %H:%M:%S",
+    ):
+        try:
+            return datetime.strptime(s, fmt).replace(tzinfo=UTC).timestamp()
+        except ValueError:
+            continue
+
+    return 0.0
+
+
 def _sort_sms_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Return SMS messages sorted newest-first by date, then numeric ID."""
-    def _key(msg: dict[str, Any]) -> tuple[str, int]:
-        date_str = str(msg.get("date") or msg.get("timestamp") or "")
+    """Return SMS messages sorted newest-first by parsed timestamp, then numeric ID."""
+    def _key(msg: dict[str, Any]) -> tuple[float, int]:
+        raw_date = msg.get("date") if msg.get("date") is not None else msg.get("timestamp")
+        ts = _parse_sms_timestamp(raw_date)
         raw_id = str(msg.get("id") or msg.get("index") or "0").strip()
         id_num = int(raw_id) if raw_id.isdigit() else 0
-        return (date_str, id_num)
+        return (ts, id_num)
 
     valid = [m for m in messages if isinstance(m, dict)]
     return sorted(valid, key=_key, reverse=True)

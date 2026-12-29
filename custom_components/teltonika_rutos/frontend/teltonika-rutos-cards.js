@@ -1,5 +1,5 @@
 /**
- * Teltonika RutOS Manager — Bundled Lovelace Cards (v1.1.0)
+ * Teltonika RutOS Manager — Bundled Lovelace Cards (v1.1.1)
  * Part of Teltonika RutOS Manager for Home Assistant
  * https://github.com/ConnectedVan/ha-teltonika-rutos-manager
  * License: MIT
@@ -9,12 +9,12 @@
 
   // ===== styles.js =====
 /**
- * Shared design system styles for Teltonika RutOS Manager bundled cards (v1.1.0).
+ * Shared design system styles for Teltonika RutOS Manager bundled cards (v1.1.1).
  * Designed to match Home Assistant's clean native Material / Tile aesthetic
  * across Light & Dark themes with zero noisy background gradients.
  */
 
-const CARD_VERSION = "1.1.0";
+const CARD_VERSION = "1.1.1";
 
 const SHARED_STYLES = `
   :host {
@@ -557,6 +557,32 @@ function isValidState(stateObj) {
   if (!stateObj) return false;
   const s = String(stateObj.state ?? "").trim();
   return !INVALID_STATES.has(s.toLowerCase());
+}
+
+function isEntityUnavailable(hass, entityId) {
+  if (!entityId) return false;
+  const st = hass?.states?.[entityId];
+  return Boolean(st && String(st.state ?? "").trim().toLowerCase() === "unavailable");
+}
+
+/**
+ * Return true when a router's entities are all reporting "unavailable" (router offline/unreachable).
+ */
+function isDeviceUnavailable(hass, device) {
+  if (!hass || !device || !Array.isArray(device.entityIds) || !device.entityIds.length) {
+    return false;
+  }
+  let checked = 0;
+  for (const eid of device.entityIds) {
+    if (eid.startsWith("button.")) continue;
+    const st = hass.states?.[eid];
+    if (!st) continue;
+    checked += 1;
+    if (String(st.state ?? "").trim().toLowerCase() !== "unavailable") {
+      return false;
+    }
+  }
+  return checked > 0;
 }
 
 function stateVal(hass, entityId, fallback = null) {
@@ -1748,6 +1774,24 @@ class RutosBaseCard extends HTMLElement {
       )}</div>
     `;
   }
+
+  _renderOffline(title, subtitle, icon, hint) {
+    return `
+      <div class="rutos-header">
+        <div class="rutos-header-icon"><ha-icon icon="${icon}"></ha-icon></div>
+        <div class="rutos-title-wrap">
+          <div class="rutos-title">${escapeHtml(title)}</div>
+          ${subtitle ? `<div class="rutos-subtitle">${escapeHtml(subtitle)}</div>` : ""}
+        </div>
+        <div class="rutos-header-actions">
+          <span class="pill err"><span class="dot"></span>Offline</span>
+        </div>
+      </div>
+      <div class="empty-state">${escapeHtml(
+        hint || "Router unreachable. Waiting for Home Assistant to reconnect."
+      )}</div>
+    `;
+  }
 }
 
   // ===== editors.js =====
@@ -2567,6 +2611,8 @@ class RutosSummaryCard extends RutosBaseCard {
         main.cellular.signalQuality,
         main.cellular.registration,
         main.cellular.mobileDataConnected,
+        main.cellular.activeSimSensor,
+        main.cellular.activeSimSelect,
         main.cellular.usage.today,
         main.cellular.usage.month,
         main.network.clientsCount,
@@ -2607,17 +2653,34 @@ class RutosSummaryCard extends RutosBaseCard {
     const hasTwoRouters = Boolean(main && catcher && main.device.id !== catcher.device.id);
     const subtitle = hasTwoRouters ? "2 Teltonika routers" : primary.device.name;
 
+    const mainOffline = Boolean(main && isDeviceUnavailable(this._hass, main.device));
+    const catcherOffline = Boolean(catcher && isDeviceUnavailable(this._hass, catcher.device));
+    const allOffline = hasTwoRouters ? mainOffline && catcherOffline : mainOffline || catcherOffline;
+    if (allOffline) {
+      return this._renderOffline(
+        title,
+        subtitle,
+        "mdi:router-wireless",
+        hasTwoRouters
+          ? "Both routers unreachable. Waiting for Home Assistant to reconnect."
+          : "Router unreachable. Waiting for Home Assistant to reconnect."
+      );
+    }
+
     // Header status pill: Active WAN (or Wi-Fi Catcher / Cellular fallback)
     let pillText = "Online";
     let pillTone = "ok";
-    if (main?.failover?.activeWan) {
+    if (main && !mainOffline && main.failover?.activeWan) {
       const wan = stateVal(this._hass, main.failover.activeWan, "Offline");
       pillText = wan;
       pillTone = wan.toLowerCase() === "offline" ? "err" : "ok";
-    } else if (catcher?.wifiClient?.status) {
+    } else if (catcher && !catcherOffline && catcher.wifiClient?.status) {
       const st = stateVal(this._hass, catcher.wifiClient.status, "Disconnected");
       pillText = st;
       pillTone = st.toLowerCase() === "connected" ? "ok" : "muted";
+    } else if (mainOffline) {
+      pillText = "Offline";
+      pillTone = "err";
     }
 
     const headerHtml = `
@@ -2694,72 +2757,99 @@ class RutosSummaryCard extends RutosBaseCard {
     // Build compact summary tiles by key, then render in configured order
     const tileMap = new Map();
 
-    // Cellular (with 5-bar graphical signal meter)
+    // Cellular (with 5-bar graphical signal meter + inline active SIM name on existing sub-line)
     if (this._config.show_cellular !== false && main?.cellular?.operator) {
-      const c = main.cellular;
-      const op = stateVal(this._hass, c.operator, "No Carrier");
-      const qual = stateNum(this._hass, c.signalQuality, null);
-      const netType = stateVal(this._hass, c.networkType, "");
-      const reg = stateVal(this._hass, c.registration, "");
-      const dataOn = stateVal(this._hass, c.mobileDataConnected, null) !== "off";
-      const tone = dataOn ? rfMetricTone("quality", qual) || "muted" : "err";
-      const bars =
-        !dataOn || qual === null
-          ? 0
-          : qual >= 80
-          ? 5
-          : qual >= 60
-          ? 4
-          : qual >= 40
-          ? 3
-          : qual >= 20
-          ? 2
-          : qual > 0
-          ? 1
-          : 0;
-      const isRoam = /roam/i.test(reg);
-      const shortNet = netType.replace(/\s*\([^)]*\)/g, "").trim();
-      const subParts = [
-        qual !== null ? `${qual.toFixed(0)}%` : null,
-        isRoam ? shortNet || netType || null : netType || null,
-        isRoam ? "Roaming" : null,
-      ]
-        .filter(Boolean)
-        .join(" · ");
-      tileMap.set("cellular", {
-        label: "Cellular",
-        dot: "",
-        barsHtml: renderSignalBars(bars, 5, tone),
-        value: op,
-        sub: subParts || (dataOn ? "Connected" : "Disconnected"),
-        navTags: "rutos-cellular-card",
-      });
+      if (mainOffline) {
+        tileMap.set("cellular", {
+          label: "Cellular",
+          dot: "",
+          barsHtml: renderSignalBars(0, 5, "muted"),
+          value: "Offline",
+          sub: "Router unreachable",
+          navTags: "rutos-cellular-card",
+        });
+      } else {
+        const c = main.cellular;
+        const op = stateVal(this._hass, c.operator, "No Carrier");
+        const qual = stateNum(this._hass, c.signalQuality, null);
+        const netType = stateVal(this._hass, c.networkType, "");
+        const reg = stateVal(this._hass, c.registration, "");
+        const activeSim =
+          stateVal(this._hass, c.activeSimSensor, null) ||
+          stateVal(this._hass, c.activeSimSelect, null);
+        const dataState = stateVal(this._hass, c.mobileDataConnected, null);
+        const dataOn = dataState !== "off";
+        const tone = dataOn ? rfMetricTone("quality", qual) || "muted" : "err";
+        const bars =
+          !dataOn || qual === null
+            ? 0
+            : qual >= 80
+            ? 5
+            : qual >= 60
+            ? 4
+            : qual >= 40
+            ? 3
+            : qual >= 20
+            ? 2
+            : qual > 0
+            ? 1
+            : 0;
+        const isRoam = /roam/i.test(reg);
+        const shortNet = netType.replace(/\s*\([^)]*\)/g, "").trim();
+        const subParts = [
+          activeSim || null,
+          shortNet || netType || null,
+          qual !== null ? `${qual.toFixed(0)}%` : null,
+          isRoam ? "Roaming" : null,
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        tileMap.set("cellular", {
+          label: "Cellular",
+          dot: "",
+          barsHtml: renderSignalBars(bars, 5, tone),
+          value: op,
+          sub: subParts || (dataState === "on" ? "Connected" : dataState === "off" ? "Disconnected" : "—"),
+          navTags: "rutos-cellular-card",
+        });
+      }
     }
 
     // Wi-Fi Catcher (with 4-bar graphical signal meter)
     if (this._config.show_wifi_catcher !== false && catcher?.wifiClient?.status) {
-      const wc = catcher.wifiClient;
-      const st = stateVal(this._hass, wc.status, "Disconnected");
-      const isConn = st.toLowerCase() === "connected";
-      const ssid = stateVal(this._hass, wc.ssid, "");
-      const dbm = stateNum(this._hass, wc.signal, null);
-      const band = stateVal(this._hass, wc.band, "");
-      const sig = wifiSignalLevel(dbm);
-      const subParts = isConn
-        ? [dbm !== null ? `${dbm} dBm` : null, band || null].filter(Boolean).join(" · ")
-        : "Not connected";
-      tileMap.set("wifi_catcher", {
-        label: "Wi-Fi Catcher",
-        dot: "",
-        barsHtml: renderSignalBars(isConn ? sig.bars : 0, 4, isConn ? sig.tone : "muted"),
-        value: isConn ? ssid || "Connected" : st,
-        sub: subParts || "Connected",
-        navTags: "rutos-wifi-client-card",
-      });
+      if (catcherOffline) {
+        tileMap.set("wifi_catcher", {
+          label: "Wi-Fi Catcher",
+          dot: "",
+          barsHtml: renderSignalBars(0, 4, "muted"),
+          value: "Offline",
+          sub: "Router unreachable",
+          navTags: "rutos-wifi-client-card",
+        });
+      } else {
+        const wc = catcher.wifiClient;
+        const st = stateVal(this._hass, wc.status, "Disconnected");
+        const isConn = st.toLowerCase() === "connected";
+        const ssid = stateVal(this._hass, wc.ssid, "");
+        const dbm = stateNum(this._hass, wc.signal, null);
+        const band = stateVal(this._hass, wc.band, "");
+        const sig = wifiSignalLevel(dbm);
+        const subParts = isConn
+          ? [dbm !== null ? `${dbm} dBm` : null, band || null].filter(Boolean).join(" · ")
+          : "Not connected";
+        tileMap.set("wifi_catcher", {
+          label: "Wi-Fi Catcher",
+          dot: "",
+          barsHtml: renderSignalBars(isConn ? sig.bars : 0, 4, isConn ? sig.tone : "muted"),
+          value: isConn ? ssid || "Connected" : st,
+          sub: subParts || "Connected",
+          navTags: "rutos-wifi-client-card",
+        });
+      }
     }
 
     // Active Wi-Fi Access Points (per-AP status list)
-    if (this._config.show_aps !== false && main?.network?.aps?.length) {
+    if (this._config.show_aps !== false && main?.network?.aps?.length && !mainOffline) {
       const aps = main.network.aps;
       const rowsHtml = aps
         .map((ap) => {
@@ -2783,7 +2873,7 @@ class RutosSummaryCard extends RutosBaseCard {
     }
 
     // Connected Clients
-    if (this._config.show_clients !== false && main?.network?.clientsCount) {
+    if (this._config.show_clients !== false && main?.network?.clientsCount && !mainOffline) {
       const eid = main.network.clientsCount;
       const total = stateNum(this._hass, eid, 0);
       const wifiCnt = stateAttr(this._hass, eid, "wifi_count", 0) || 0;
@@ -2799,21 +2889,30 @@ class RutosSummaryCard extends RutosBaseCard {
     }
 
     // VPN Tunnels
-    if (this._config.show_vpn !== false && main?.network?.vpns?.length) {
+    if (this._config.show_vpn !== false && main?.network?.vpns?.length && !mainOffline) {
       const vpns = main.network.vpns;
       const upVpns = vpns.filter((v) => {
-        const st = stateVal(this._hass, v.statusId, "down").toLowerCase();
+        const st = stateVal(this._hass, v.statusId, "").toLowerCase();
         return st === "up" || st === "connected" || st === "running";
       });
+      const unknownOnly =
+        upVpns.length === 0 &&
+        vpns.every((v) => !stateVal(this._hass, v.statusId, null));
       const val =
         upVpns.length === 1 && vpns.length === 1
           ? upVpns[0].label
+          : unknownOnly
+          ? vpns.length === 1
+            ? vpns[0].label
+            : `${vpns.length} configured`
           : `${upVpns.length} / ${vpns.length} up`;
       const sub =
         upVpns.length > 0
           ? vpns.length === 1
             ? "Connected"
             : upVpns.map((v) => v.label).join(", ")
+          : unknownOnly
+          ? "Status unknown"
           : vpns.length === 1
           ? `${vpns[0].label} · down`
           : "All tunnels down";
@@ -2829,7 +2928,7 @@ class RutosSummaryCard extends RutosBaseCard {
     // Cellular Data & SIM Data Limit progress bars
     const limits = main?.cellular?.dataLimits || [];
     const hasUsage = Boolean(main?.cellular?.usage?.today || main?.cellular?.usage?.month);
-    if (this._config.show_data_usage !== false && (limits.length || hasUsage)) {
+    if (this._config.show_data_usage !== false && !mainOffline && (limits.length || hasUsage)) {
       const u = main.cellular.usage;
       const today = u.today ? formatDataEntity(this._hass, u.today) : null;
       const month = u.month ? formatDataEntity(this._hass, u.month) : null;
@@ -2885,7 +2984,7 @@ class RutosSummaryCard extends RutosBaseCard {
     }
 
     // Optional GPS
-    if (this._config.show_gps === true && main?.gps?.fixStatus) {
+    if (this._config.show_gps === true && main?.gps?.fixStatus && !mainOffline) {
       const g = main.gps;
       const fix = stateVal(this._hass, g.fixStatus, "No Fix");
       const hasFix = fix.toLowerCase() !== "no fix" && fix.toLowerCase() !== "none";
@@ -3407,6 +3506,9 @@ class RutosWifiClientCard extends RutosBaseCard {
     const title = this._config.title || "Wi-Fi Catcher";
     if (!data) {
       return this._renderNoDevice(title, "mdi:wifi-arrow-up-down");
+    }
+    if (isDeviceUnavailable(this._hass, data.device)) {
+      return this._renderOffline(title, data.device.name, "mdi:wifi-arrow-up-down");
     }
 
     const wc = data.wifiClient;
@@ -4096,6 +4198,9 @@ class RutosWanFailoverCard extends RutosBaseCard {
     if (!data) {
       return this._renderNoDevice(title, "mdi:wan");
     }
+    if (isDeviceUnavailable(this._hass, data.device)) {
+      return this._renderOffline(title, data.device.name, "mdi:wan");
+    }
 
     const fo = data.failover;
     const activeWanLabel = stateVal(this._hass, fo.activeWan, "Offline");
@@ -4548,6 +4653,9 @@ class RutosCellularCard extends RutosBaseCard {
     const title = this._config.title || "Cellular & Data";
     if (!data) {
       return this._renderNoDevice(title, "mdi:signal-5g");
+    }
+    if (isDeviceUnavailable(this._hass, data.device)) {
+      return this._renderOffline(title, data.device.name, "mdi:signal-5g");
     }
 
     const c = data.cellular;
@@ -5212,6 +5320,9 @@ class RutosClientsCard extends RutosBaseCard {
     if (!data) {
       return this._renderNoDevice(title, "mdi:access-point-network");
     }
+    if (isDeviceUnavailable(this._hass, data.device)) {
+      return this._renderOffline(title, data.device.name, "mdi:access-point-network");
+    }
 
     const n = data.network;
     const clients = stateAttr(this._hass, n.clientsCount, "clients", []) || [];
@@ -5521,6 +5632,9 @@ class RutosVpnCard extends RutosBaseCard {
     if (!data) {
       return this._renderNoDevice(title, "mdi:vpn");
     }
+    if (isDeviceUnavailable(this._hass, data.device)) {
+      return this._renderOffline(title, data.device.name, "mdi:vpn");
+    }
 
     const vpns = data.network.vpns || [];
     const upCount = vpns.filter((v) => {
@@ -5555,7 +5669,8 @@ class RutosVpnCard extends RutosBaseCard {
     const rowsHtml = vpns
       .map((v) => {
         const swOn = v.switchId ? stateVal(this._hass, v.switchId, "off") === "on" : false;
-        const st = stateVal(this._hass, v.statusId, swOn ? "connecting" : "down");
+        const rawSt = stateVal(this._hass, v.statusId, null);
+        const st = rawSt || (swOn ? "unknown" : "down");
         const stLow = st.toLowerCase();
         const isUp = stLow === "up" || stLow === "connected" || stLow === "running";
         const tone = isUp ? "ok" : stLow === "connecting" ? "warn" : "muted";
@@ -5768,6 +5883,9 @@ class RutosFirewallCard extends RutosBaseCard {
     const title = this._config.title || "Firewall";
     if (!data) {
       return this._renderNoDevice(title, "mdi:shield-lock-outline");
+    }
+    if (isDeviceUnavailable(this._hass, data.device)) {
+      return this._renderOffline(title, data.device.name, "mdi:shield-lock-outline");
     }
 
     const fw = data.firewall;
@@ -6073,6 +6191,9 @@ class RutosSmsCard extends RutosBaseCard {
     const title = this._config.title || "SMS Inbox";
     if (!data) {
       return this._renderNoDevice(title, "mdi:message-text");
+    }
+    if (isDeviceUnavailable(this._hass, data.device)) {
+      return this._renderOffline(title, data.device.name, "mdi:message-text");
     }
 
     const s = data.sms;
@@ -6477,6 +6598,9 @@ class RutosGpsCard extends RutosBaseCard {
     if (!data) {
       return this._renderNoDevice(title, "mdi:crosshairs-gps");
     }
+    if (isDeviceUnavailable(this._hass, data.device)) {
+      return this._renderOffline(title, data.device.name, "mdi:crosshairs-gps");
+    }
 
     const g = data.gps;
     const fix = stateVal(this._hass, g.fixStatus, "No Fix");
@@ -6829,6 +6953,12 @@ class RutosSystemCard extends RutosBaseCard {
       return this._renderNoDevice(title, "mdi:server");
     }
 
+    const allOffline = routers.every(
+      (r) =>
+        isDeviceUnavailable(this._hass, r.device) &&
+        !(r.system.firmware && stateAttr(this._hass, r.system.firmware, "in_progress", false))
+    );
+
     const headerHtml = `
       <div class="rutos-header">
         <div class="rutos-header-icon"><ha-icon icon="mdi:server"></ha-icon></div>
@@ -6836,6 +6966,11 @@ class RutosSystemCard extends RutosBaseCard {
           <div class="rutos-title">${escapeHtml(title)}</div>
           <div class="rutos-subtitle">${routers.length === 1 ? escapeHtml(routers[0].device.name) : `${routers.length} Teltonika routers`}</div>
         </div>
+        ${
+          allOffline
+            ? `<div class="rutos-header-actions"><span class="pill err"><span class="dot"></span>Offline</span></div>`
+            : ""
+        }
       </div>
     `;
 
@@ -6843,6 +6978,24 @@ class RutosSystemCard extends RutosBaseCard {
       .map((r) => {
         const s = r.system;
         const dev = r.device;
+        const fwInProgress = Boolean(
+          s.firmware && stateAttr(this._hass, s.firmware, "in_progress", false)
+        );
+        if (isDeviceUnavailable(this._hass, dev) && !fwInProgress) {
+          return `
+            <div class="sys-router">
+              <div class="sys-router-hdr">
+                <div class="sys-router-name">
+                  <span>${escapeHtml(dev.name)}</span>
+                  ${dev.model ? `<span class="sys-model">${escapeHtml(dev.model)}</span>` : ""}
+                </div>
+                <span class="pill sm err"><span class="dot"></span>Offline</span>
+              </div>
+              <div class="empty-state" style="padding:10px 8px;">Router unreachable.</div>
+            </div>
+          `;
+        }
+
         const cpu = stateNum(this._hass, s.cpu, null);
         const mem = stateNum(this._hass, s.memory, null);
         const flash = stateNum(this._hass, s.flash, null);
@@ -6855,9 +7008,6 @@ class RutosSystemCard extends RutosBaseCard {
         const fwLatest = s.firmware
           ? stateAttr(this._hass, s.firmware, "latest_version", null)
           : null;
-        const fwInProgress = Boolean(
-          s.firmware && stateAttr(this._hass, s.firmware, "in_progress", false)
-        );
         const fwPct = s.firmware
           ? stateAttr(this._hass, s.firmware, "update_percentage", null)
           : null;
